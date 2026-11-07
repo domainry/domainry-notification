@@ -6,10 +6,10 @@ toolchain go1.26.6
 
 require (
 	github.com/DATA-DOG/go-sqlmock v1.5.2
-	github.com/domainry/domainry-foundation v0.2.19
-	github.com/domainry/domainry-identity-sdk v0.1.39
-	github.com/domainry/domainry-metadata-sdk v0.1.19
-	github.com/domainry/domainry-notification-sdk v0.1.25
+	github.com/domainry/domainry-foundation v0.2.21
+	github.com/domainry/domainry-identity-sdk v0.1.45
+	github.com/domainry/domainry-metadata-sdk v0.1.20
+	github.com/domainry/domainry-notification-sdk v0.1.26
 	github.com/domainry/domainry-orm v0.1.34
 	github.com/go-sql-driver/mysql v1.10.0
 	github.com/jackc/pgx/v5 v5.10.0
