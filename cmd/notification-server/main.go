@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -23,6 +24,11 @@ import (
 	"github.com/domainry/domainry-foundation/logging"
 	"github.com/domainry/domainry-foundation/processhost"
 	"github.com/domainry/domainry-foundation/telemetry"
+	monitoringsdk "github.com/domainry/domainry-monitoring-sdk"
+	monitoringcontract "github.com/domainry/domainry-monitoring-sdk/contract"
+	monitoringmodulehost "github.com/domainry/domainry-monitoring-sdk/modulehost"
+	monitoringopenmetrics "github.com/domainry/domainry-monitoring-sdk/openmetrics"
+	monitoringtargethttp "github.com/domainry/domainry-monitoring-sdk/targethttp"
 	"github.com/domainry/domainry-notification-sdk/deliverygateway"
 	"github.com/domainry/domainry-notification-sdk/modulehost"
 	server "github.com/domainry/domainry-notification/internal/assembly/saas"
@@ -97,6 +103,31 @@ func run() (runErr error) {
 		return err
 	}
 	defer runtime.Close(context.Background())
+	monitoringProvider := runtime.MonitoringProvider()
+	if monitoringProvider == nil {
+		return fmt.Errorf("Notification standalone monitoring provider is required")
+	}
+	monitoringHost := standaloneMonitoringHost{
+		identity: monitoringcontract.Identity{ServiceName: "domainry-notification", ServiceVersion: config.telemetry.ServiceVersion},
+		provider: monitoringProvider,
+	}
+	if monitoringHost.identity.ServiceVersion == "" {
+		monitoringHost.identity.ServiceVersion = "dev"
+	}
+	if err = observability.RegisterMetricsProvider(processhost.MetricsProviderFunc(func(metricsCtx context.Context, writer io.Writer) error {
+		if _, writeErr := io.WriteString(writer, metrics.Prometheus()); writeErr != nil {
+			return writeErr
+		}
+		return monitoringopenmetrics.WriteHost(metricsCtx, writer, config.runtimeID, monitoringHost)
+	})); err != nil {
+		return err
+	}
+	monitoringTarget, err := monitoringtargethttp.New(monitoringtargethttp.Config{
+		Application: monitoringsdk.ApplicationRef{RuntimeID: config.runtimeID}, Host: monitoringHost, Token: config.operationsAccessToken,
+	})
+	if err != nil {
+		return err
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /live", func(response http.ResponseWriter, _ *http.Request) { response.WriteHeader(http.StatusNoContent) })
 	mux.HandleFunc("GET /ready", func(response http.ResponseWriter, request *http.Request) {
@@ -106,9 +137,8 @@ func run() (runErr error) {
 		}
 		response.WriteHeader(http.StatusNoContent)
 	})
-	mux.Handle("GET /metrics", metrics.Handler())
 	mux.Handle("/", runtime.Handler())
-	httpServer := &http.Server{Addr: config.httpAddress, Handler: observability.Handler("public", notificationhttp.ObserveHTTP(mux, metrics)), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
+	httpServer := &http.Server{Addr: config.httpAddress, Handler: notificationHTTPHandler(notificationhttp.ObserveHTTP(mux, metrics), monitoringTarget.Routes(), observability), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
 	startupFailure = logging.Failure{Stage: "listener_bind", Dependency: "public_listener"}
 	listener, err := net.Listen("tcp", config.httpAddress)
 	if err != nil {
@@ -145,6 +175,7 @@ type configuration struct {
 	workerID                                            string
 	workerPollInterval                                  time.Duration
 	workerBatchSize                                     int
+	runtimeID, operationsAccessToken                    string
 	catalog                                             modulehost.Catalog
 	telemetry                                           telemetry.Config
 }
@@ -156,6 +187,7 @@ func configurationFromEnvironment() (configuration, error) {
 		databaseMaxOpen:     20, databaseMaxIdle: 10, databaseConnLifetime: 30 * time.Minute, databaseLockTimeout: 5 * time.Second,
 		deliveryGatewayURL: strings.TrimSpace(os.Getenv("NOTIFICATION_DELIVERY_GATEWAY_URL")), deliveryGatewayCredential: strings.TrimSpace(os.Getenv("NOTIFICATION_DELIVERY_GATEWAY_SERVICE_CREDENTIAL")), deliveryGatewayTimeout: 10 * time.Second, deliveryGatewayAttempts: 3,
 		workerID: strings.TrimSpace(os.Getenv("NOTIFICATION_WORKER_ID")), workerPollInterval: time.Second, workerBatchSize: 100,
+		runtimeID: strings.TrimSpace(os.Getenv("NOTIFICATION_RUNTIME_ID")), operationsAccessToken: strings.TrimSpace(os.Getenv("NOTIFICATION_OPERATIONS_ACCESS_TOKEN")),
 		telemetry: telemetry.Config{ServiceName: "domainry-notification", ServiceVersion: strings.TrimSpace(os.Getenv("NOTIFICATION_SERVICE_VERSION")), Exporter: env("NOTIFICATION_TELEMETRY_EXPORTER", "none"), Endpoint: strings.TrimSpace(os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT")), Headers: telemetryHeaders(os.Getenv("OTEL_EXPORTER_OTLP_HEADERS")), Insecure: strings.EqualFold(strings.TrimSpace(os.Getenv("OTEL_EXPORTER_OTLP_INSECURE")), "true"), SampleRatio: 1, ExportTimeout: 10 * time.Second},
 	}
 	if raw := strings.TrimSpace(os.Getenv("OTEL_TRACES_SAMPLER_ARG")); raw != "" {
@@ -178,8 +210,8 @@ func configurationFromEnvironment() (configuration, error) {
 	default:
 		return configuration{}, fmt.Errorf("NOTIFICATION_DATABASE_DRIVER must be sqlite, postgres or mysql")
 	}
-	if value.databaseDSN == "" || value.artifactStoragePath == "" || value.deliveryGatewayURL == "" || value.deliveryGatewayCredential == "" || value.workerID == "" {
-		return configuration{}, fmt.Errorf("Notification SaaS database, Artifact storage, Delivery Gateway and worker configuration are required")
+	if value.databaseDSN == "" || value.artifactStoragePath == "" || value.deliveryGatewayURL == "" || value.deliveryGatewayCredential == "" || value.workerID == "" || value.runtimeID == "" || value.operationsAccessToken == "" {
+		return configuration{}, fmt.Errorf("Notification SaaS database, Artifact storage, Delivery Gateway, worker, Runtime identity and operations access configuration are required")
 	}
 	catalogFile := strings.TrimSpace(os.Getenv("NOTIFICATION_CATALOG_FILE"))
 	if catalogFile == "" {
@@ -196,6 +228,37 @@ func configurationFromEnvironment() (configuration, error) {
 		return configuration{}, fmt.Errorf("Notification catalog default locale is required")
 	}
 	return value, nil
+}
+
+type standaloneMonitoringHost struct {
+	identity monitoringcontract.Identity
+	provider monitoringmodulehost.Provider
+}
+
+func (host standaloneMonitoringHost) Identity() monitoringcontract.Identity { return host.identity }
+func (host standaloneMonitoringHost) Providers() []monitoringmodulehost.Provider {
+	return []monitoringmodulehost.Provider{host.provider}
+}
+
+func notificationHTTPHandler(public, operations http.Handler, observability *processhost.Host) http.Handler {
+	if public == nil {
+		public = http.NotFoundHandler()
+	}
+	if operations == nil {
+		operations = http.NotFoundHandler()
+	}
+	if observability != nil {
+		public = observability.Handler("public", public)
+		operations = observability.Handler("ops", operations)
+	}
+	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		switch request.URL.Path {
+		case "/metrics", monitoringsdk.InternalDescriptorPath, monitoringsdk.InternalSnapshotPath:
+			operations.ServeHTTP(response, request)
+		default:
+			public.ServeHTTP(response, request)
+		}
+	})
 }
 
 func openOwnedDatabase(ctx context.Context, config configuration) (*sql.DB, error) {

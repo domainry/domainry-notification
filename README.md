@@ -36,6 +36,29 @@ Plane Integration aggregate.
 make check
 ```
 
+## Monitoring
+
+The embedded Binding exports one typed `notification` Monitoring Provider to
+the Runtime registry. The standalone process exposes the same Provider through
+the existing listener: Prometheus/OpenMetrics at `/metrics` and bearer-protected
+v2 descriptor/snapshot routes under `/internal/monitoring/v2`. Standalone mode
+requires `NOTIFICATION_RUNTIME_ID` and `NOTIFICATION_OPERATIONS_ACCESS_TOKEN`.
+
+The capacity and health facts follow the actual execution model:
+
+- `notification.worker_slots` is `2` for embedded mode because inbox
+  materialization and channel delivery are separate serial lanes; it is `1`
+  for standalone mode because one loop runs all durable processors serially;
+- `notification.delivery` combines the durable inbox-event and channel-plan
+  recovery work, including expired leases and dead letters, with five-minute
+  work-unit arrival/completion rates;
+- `notification.provider` measures only calls that reach the Delivery Gateway;
+- `notification.delivery_completion` counts durable channel plans ending in
+  `planned` as good and `failed` as bad; cancelled plans are excluded;
+- `notification.provider_quota` is explicitly `unknown` while the Delivery
+  Gateway contract exposes no upstream current/limit values. Batch size and
+  local frequency policy are not provider quota.
+
 ## Database schema
 
 `module.SchemaMigrations` returns ordered SQL statements for SQLite,

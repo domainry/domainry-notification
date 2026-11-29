@@ -27,7 +27,10 @@ import (
 	notification "github.com/domainry/domainry-notification/internal/domain/notification/model"
 	"github.com/domainry/domainry-notification/internal/domain/template/service"
 	sqlstore "github.com/domainry/domainry-notification/internal/infrastructure/persistence"
+	monitoringstore "github.com/domainry/domainry-notification/internal/infrastructure/persistence/database/monitoring"
 	operationstore "github.com/domainry/domainry-notification/internal/infrastructure/persistence/database/operation"
+	notificationmonitoring "github.com/domainry/domainry-notification/internal/monitoring"
+	"github.com/domainry/domainry-notification/internal/monitoringmodel"
 	notificationhttp "github.com/domainry/domainry-notification/internal/transport/http/module"
 )
 
@@ -99,6 +102,28 @@ func (f *Factory) openHosted(ctx context.Context, application notificationsdk.Ap
 		return nil, err
 	}
 	store, err := sqlstore.New(sqlstore.Config{Database: host.Database(), Dialect: host.Dialect(), WorkspaceScope: workspaceScopeAdapter{host.WorkspaceScope()}, QueueScopes: queueScopeAdapter{host.QueueScopes()}, Clock: host.Clock(), WorkspaceID: notification.WorkspaceID(application.WorkspaceID), DefinitionStore: definitions, OperationStore: operations, ControlStore: operations, ArchiveStore: archiveHost.RetentionArchiveStore()})
+	if err != nil {
+		return nil, err
+	}
+	workerSlots := int64(2)
+	if mode == notificationsdk.DeploymentModeSaaS {
+		workerSlots = 1
+	}
+	monitoringRuntime := notificationmonitoring.NewRuntimeState(workerSlots, host.DeliveryGateway() != nil)
+	if monitoringHost, ok := host.(notificationMonitoringRuntimeHost); ok && monitoringHost.NotificationMonitoringRuntime() != nil {
+		monitoringRuntime = monitoringHost.NotificationMonitoringRuntime()
+	}
+	monitoringPersistence, err := monitoringstore.New(host.Database(), host.Dialect(), application.WorkspaceID, host.WorkerID(), false)
+	if err != nil {
+		return nil, err
+	}
+	topology := "module"
+	if mode == notificationsdk.DeploymentModeSaaS {
+		topology = "saas"
+	}
+	monitoringProvider, err := notificationmonitoring.NewProvider(notificationmonitoring.Sources{Persistence: monitoringPersistence, Runtime: func() monitoringmodel.RuntimeSnapshot {
+		return monitoringRuntime.Snapshot(time.Now().UTC())
+	}}, topology)
 	if err != nil {
 		return nil, err
 	}
@@ -197,7 +222,7 @@ func (f *Factory) openHosted(ctx context.Context, application notificationsdk.Ap
 	if err != nil {
 		return nil, err
 	}
-	deliveryProcessor, err := appdelivery.NewProcessor(appdelivery.ProcessorDependencies{Plans: store, Renderer: templateEngine, Dispatcher: deliveryGatewayAdapter{host.DeliveryGateway()}, Policy: policyManager, Clock: host.Clock(), WorkerID: host.WorkerID()})
+	deliveryProcessor, err := appdelivery.NewProcessor(appdelivery.ProcessorDependencies{Plans: store, Renderer: templateEngine, Dispatcher: monitoredDeliveryDispatcher{delegate: deliveryGatewayAdapter{host.DeliveryGateway()}, runtime: monitoringRuntime}, Policy: policyManager, Clock: host.Clock(), WorkerID: host.WorkerID()})
 	if err != nil {
 		return nil, err
 	}
@@ -213,7 +238,7 @@ func (f *Factory) openHosted(ctx context.Context, application notificationsdk.Ap
 	if err != nil {
 		return nil, err
 	}
-	b := &binding{application: application, mode: mode, identity: host.Identity(), principals: principalResolver, templates: templateManager, publications: publicationProcessor, engine: templateEngine, publisher: publisher, compiler: compiler, store: store, inboxProcessor: inboxProcessor, policy: policyManager, deliveryProcessor: deliveryProcessor, mailbox: mailbox, actions: actions, catalog: eventCatalog, eventTypes: eventTypes, rules: rules, metrics: host.DeliveryMetrics(), workNotifier: host.WorkNotifier(), clock: host.Clock(), templateCapabilities: append([]contract.NotificationTemplateCapability(nil), catalog.TemplateCapabilities...)}
+	b := &binding{application: application, mode: mode, identity: host.Identity(), principals: principalResolver, templates: templateManager, publications: publicationProcessor, engine: templateEngine, publisher: publisher, compiler: compiler, store: store, inboxProcessor: inboxProcessor, policy: policyManager, deliveryProcessor: deliveryProcessor, mailbox: mailbox, actions: actions, catalog: eventCatalog, eventTypes: eventTypes, rules: rules, metrics: host.DeliveryMetrics(), workNotifier: host.WorkNotifier(), clock: host.Clock(), templateCapabilities: append([]contract.NotificationTemplateCapability(nil), catalog.TemplateCapabilities...), monitoringProvider: monitoringProvider, monitoringRuntime: monitoringRuntime}
 	if err := b.RefreshPublished(ctx); err != nil {
 		return nil, err
 	}

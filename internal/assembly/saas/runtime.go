@@ -13,8 +13,11 @@ import (
 
 	"github.com/domainry/domainry-foundation/worker"
 	identitysdk "github.com/domainry/domainry-identity-sdk"
+	monitoringmodulehost "github.com/domainry/domainry-monitoring-sdk/modulehost"
 	notificationsdk "github.com/domainry/domainry-notification-sdk"
 	notificationidentity "github.com/domainry/domainry-notification/internal/adapter/identitysdk"
+	notificationmonitoring "github.com/domainry/domainry-notification/internal/monitoring"
+	"github.com/domainry/domainry-notification/internal/monitoringmodel"
 	notificationhttp "github.com/domainry/domainry-notification/internal/transport/http/saas"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -54,6 +57,11 @@ type applicationFactoryCloser interface {
 	Close(context.Context) error
 }
 
+type monitoringApplicationFactory interface {
+	NotificationMonitoringPersistence() notificationmonitoring.PersistenceSource
+	NotificationMonitoringRuntime() *notificationmonitoring.RuntimeState
+}
+
 type Options struct {
 	Identity     notificationidentity.Options
 	Applications ApplicationFactory
@@ -68,17 +76,19 @@ type WorkerOptions struct {
 }
 
 type Runtime struct {
-	identity      identitysdk.Binding
-	factory       ApplicationFactory
-	handler       *notificationhttp.Handler
-	mu            sync.Mutex
-	bindings      map[string]notificationsdk.Binding
-	closed        bool
-	cancel        context.CancelFunc
-	workers       sync.WaitGroup
-	ready         atomic.Bool
-	workerOptions WorkerOptions
-	metrics       *notificationhttp.OperationalMetrics
+	identity           identitysdk.Binding
+	factory            ApplicationFactory
+	handler            *notificationhttp.Handler
+	mu                 sync.Mutex
+	bindings           map[string]notificationsdk.Binding
+	closed             bool
+	cancel             context.CancelFunc
+	workers            sync.WaitGroup
+	ready              atomic.Bool
+	workerOptions      WorkerOptions
+	metrics            *notificationhttp.OperationalMetrics
+	monitoringProvider monitoringmodulehost.Provider
+	monitoringRuntime  *notificationmonitoring.RuntimeState
 }
 
 func Open(ctx context.Context, options Options) (*Runtime, error) {
@@ -103,6 +113,19 @@ func Open(ctx context.Context, options Options) (*Runtime, error) {
 	}
 	workerContext, cancel := context.WithCancel(ctx)
 	runtime := &Runtime{identity: identity, factory: options.Applications, bindings: map[string]notificationsdk.Binding{}, cancel: cancel, workerOptions: workerOptions, metrics: options.Metrics}
+	if monitoringFactory, ok := options.Applications.(monitoringApplicationFactory); ok {
+		runtime.monitoringRuntime = monitoringFactory.NotificationMonitoringRuntime()
+		if persistence := monitoringFactory.NotificationMonitoringPersistence(); persistence != nil && runtime.monitoringRuntime != nil {
+			runtime.monitoringProvider, err = notificationmonitoring.NewProvider(notificationmonitoring.Sources{Persistence: persistence, Runtime: func() monitoringmodel.RuntimeSnapshot {
+				return runtime.monitoringRuntime.Snapshot(time.Now().UTC())
+			}}, "saas")
+			if err != nil {
+				_ = identity.Close(ctx)
+				cancel()
+				return nil, err
+			}
+		}
+	}
 	handler, err := notificationhttp.NewHandler(authenticator, runtime)
 	if err != nil {
 		_ = identity.Close(ctx)
@@ -126,6 +149,13 @@ func (r *Runtime) Handler() *notificationhttp.Handler {
 }
 
 func (r *Runtime) Ready() bool { return r != nil && r.ready.Load() }
+
+func (r *Runtime) MonitoringProvider() monitoringmodulehost.Provider {
+	if r == nil {
+		return nil
+	}
+	return r.monitoringProvider
+}
 
 func (r *Runtime) Resolve(ctx context.Context, application notificationsdk.ApplicationRef) (notificationsdk.Binding, error) {
 	if r == nil {
@@ -206,6 +236,10 @@ func (r *Runtime) Close(ctx context.Context) error {
 
 func (r *Runtime) runWorkers(ctx context.Context) {
 	defer r.workers.Done()
+	if r.monitoringRuntime != nil {
+		r.monitoringRuntime.SetWorkerLaneRunning("durable_processing", true)
+		defer r.monitoringRuntime.SetWorkerLaneRunning("durable_processing", false)
+	}
 	done := worker.StartNamedLoop(ctx, worker.Identity{Owner: "notification", Name: "durable_processing"}, r.workerOptions.PollInterval, func(tickCtx context.Context) (worker.TickResult, error) {
 		result, err := r.processDue(tickCtx)
 		r.ready.Store(true)

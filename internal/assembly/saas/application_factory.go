@@ -14,13 +14,17 @@ import (
 	"github.com/domainry/domainry-notification-sdk/deliverygateway"
 	"github.com/domainry/domainry-notification-sdk/modulehost"
 	"github.com/domainry/domainry-notification/internal/assembly/module"
+	monitoringstore "github.com/domainry/domainry-notification/internal/infrastructure/persistence/database/monitoring"
+	notificationmonitoring "github.com/domainry/domainry-notification/internal/monitoring"
 )
 
 // SQLApplicationFactory assembles the same Notification domain application as
 // Module mode over the service-owned, application-isolated SQL persistence.
 type SQLApplicationFactory struct {
-	persistence *SQLPersistence
-	options     SQLApplicationFactoryOptions
+	persistence           *SQLPersistence
+	options               SQLApplicationFactoryOptions
+	monitoringPersistence notificationmonitoring.PersistenceSource
+	monitoringRuntime     *notificationmonitoring.RuntimeState
 }
 
 type ArtifactContent interface {
@@ -71,7 +75,32 @@ func NewSQLApplicationFactory(options SQLApplicationFactoryOptions) (*SQLApplica
 	if options.AudienceResolver == nil {
 		options.AudienceResolver = snapshotOnlyAudienceResolver{}
 	}
-	return &SQLApplicationFactory{persistence: options.Persistence, options: options}, nil
+	dialect, err := options.Persistence.monitoringDialect()
+	if err != nil {
+		return nil, err
+	}
+	monitoringPersistence, err := monitoringstore.New(options.Persistence.Database(), dialect, "", options.WorkerID, true)
+	if err != nil {
+		return nil, err
+	}
+	return &SQLApplicationFactory{
+		persistence: options.Persistence, options: options, monitoringPersistence: monitoringPersistence,
+		monitoringRuntime: notificationmonitoring.NewRuntimeState(1, true),
+	}, nil
+}
+
+func (f *SQLApplicationFactory) NotificationMonitoringPersistence() notificationmonitoring.PersistenceSource {
+	if f == nil {
+		return nil
+	}
+	return f.monitoringPersistence
+}
+
+func (f *SQLApplicationFactory) NotificationMonitoringRuntime() *notificationmonitoring.RuntimeState {
+	if f == nil {
+		return nil
+	}
+	return f.monitoringRuntime
 }
 
 func (f *SQLApplicationFactory) OpenSaaS(ctx context.Context, application notificationsdk.ApplicationRef, identity identitysdk.Binding) (notificationsdk.Binding, error) {
@@ -112,6 +141,7 @@ func (f *SQLApplicationFactory) OpenSaaS(ctx context.Context, application notifi
 		metrics:     f.options.DeliveryMetrics,
 		validator:   f.options.ProviderTemplateValidator,
 		archives:    archives,
+		monitoring:  f.monitoringRuntime,
 	}
 	return module.NewFactory(module.Options{}).OpenSaaSApplication(ctx, application, host)
 }
@@ -139,6 +169,7 @@ type saasApplicationHost struct {
 	metrics     modulehost.DeliveryMetrics
 	validator   modulehost.ProviderTemplateValidator
 	archives    modulehost.RetentionArchiveStore
+	monitoring  *notificationmonitoring.RuntimeState
 }
 
 func (h *saasApplicationHost) Database() modulehost.Database { return h.database }
@@ -166,6 +197,9 @@ func (h *saasApplicationHost) DeliveryGateway() modulehost.DeliveryGateway     {
 func (h *saasApplicationHost) DeliveryMetrics() modulehost.DeliveryMetrics     { return h.metrics }
 func (h *saasApplicationHost) ProviderTemplateValidator() modulehost.ProviderTemplateValidator {
 	return h.validator
+}
+func (h *saasApplicationHost) NotificationMonitoringRuntime() *notificationmonitoring.RuntimeState {
+	return h.monitoring
 }
 
 type wallClock struct{}

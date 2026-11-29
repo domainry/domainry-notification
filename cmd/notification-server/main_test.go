@@ -1,14 +1,31 @@
 package main
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	monitoringsdk "github.com/domainry/domainry-monitoring-sdk"
+	monitoringcontract "github.com/domainry/domainry-monitoring-sdk/contract"
+	monitoringtargethttp "github.com/domainry/domainry-monitoring-sdk/targethttp"
 	sqlstore "github.com/domainry/domainry-notification/internal/infrastructure/persistence"
 )
+
+type monitoringProviderStub struct {
+	descriptor monitoringcontract.OwnerDescriptor
+}
+
+func (stub monitoringProviderStub) Descriptor() monitoringcontract.OwnerDescriptor {
+	return stub.descriptor
+}
+func (stub monitoringProviderStub) Observe(context.Context) (monitoringcontract.OwnerObservation, error) {
+	return monitoringcontract.OwnerObservation{Descriptor: stub.descriptor, ObservedAt: time.Now().UTC(), Status: monitoringcontract.OwnerStatusHealthy}, nil
+}
 
 func TestConfigurationRequiresStandaloneSaaSDependencies(t *testing.T) {
 	for _, key := range []string{"NOTIFICATION_DATABASE_DRIVER", "NOTIFICATION_DATABASE_DSN", "NOTIFICATION_ARTIFACT_STORAGE_PATH", "NOTIFICATION_DELIVERY_GATEWAY_URL", "NOTIFICATION_DELIVERY_GATEWAY_SERVICE_CREDENTIAL", "NOTIFICATION_WORKER_ID", "NOTIFICATION_CATALOG_FILE"} {
@@ -74,6 +91,8 @@ func TestConfigurationSelectsPostgresAndLoadsCatalog(t *testing.T) {
 	t.Setenv("NOTIFICATION_DELIVERY_GATEWAY_URL", "https://runtime.example")
 	t.Setenv("NOTIFICATION_DELIVERY_GATEWAY_SERVICE_CREDENTIAL", "credential")
 	t.Setenv("NOTIFICATION_WORKER_ID", "worker")
+	t.Setenv("NOTIFICATION_RUNTIME_ID", "runtime-a")
+	t.Setenv("NOTIFICATION_OPERATIONS_ACCESS_TOKEN", "operations-token")
 	t.Setenv("NOTIFICATION_CATALOG_FILE", catalogFile)
 	t.Setenv("NOTIFICATION_TELEMETRY_EXPORTER", "otlp-http")
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "https://telemetry.example/v1/traces")
@@ -100,6 +119,8 @@ func TestConfigurationDefaultsStandaloneSQLiteToRuntimeDatabase(t *testing.T) {
 	t.Setenv("NOTIFICATION_ARTIFACT_STORAGE_PATH", filepath.Join(t.TempDir(), "artifacts"))
 	t.Setenv("NOTIFICATION_DELIVERY_GATEWAY_SERVICE_CREDENTIAL", "credential")
 	t.Setenv("NOTIFICATION_WORKER_ID", "worker")
+	t.Setenv("NOTIFICATION_RUNTIME_ID", "runtime-a")
+	t.Setenv("NOTIFICATION_OPERATIONS_ACCESS_TOKEN", "operations-token")
 	t.Setenv("NOTIFICATION_CATALOG_FILE", catalogFile)
 
 	config, err := configurationFromEnvironment()
@@ -108,5 +129,34 @@ func TestConfigurationDefaultsStandaloneSQLiteToRuntimeDatabase(t *testing.T) {
 	}
 	if config.storeDriver != sqlstore.SQLite || config.sqlDriver != "sqlite" || config.databaseDSN != "runtime.db" {
 		t.Fatalf("config=%+v", config)
+	}
+}
+
+func TestNotificationHTTPHandlerKeepsMonitoringOnProtectedSingleListener(t *testing.T) {
+	descriptor := monitoringcontract.SealOwnerDescriptor(monitoringcontract.OwnerDescriptor{Owner: "notification", Module: "notification", Service: "domainry-notification", Topology: "saas", FreshnessSeconds: 30})
+	host := standaloneMonitoringHost{identity: monitoringcontract.Identity{ServiceName: "domainry-notification", ServiceVersion: "test"}, provider: monitoringProviderStub{descriptor: descriptor}}
+	target, err := monitoringtargethttp.New(monitoringtargethttp.Config{Application: monitoringsdk.ApplicationRef{RuntimeID: "runtime-a"}, Host: host, Token: "operations-token"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	public := http.HandlerFunc(func(response http.ResponseWriter, _ *http.Request) { response.WriteHeader(http.StatusNoContent) })
+	handler := notificationHTTPHandler(public, target.Routes(), nil)
+
+	unauthorized := httptest.NewRecorder()
+	handler.ServeHTTP(unauthorized, httptest.NewRequest(http.MethodGet, monitoringsdk.InternalDescriptorPath, nil))
+	if unauthorized.Code != http.StatusUnauthorized {
+		t.Fatalf("unprotected descriptor status=%d", unauthorized.Code)
+	}
+	authorizedRequest := httptest.NewRequest(http.MethodGet, monitoringsdk.InternalSnapshotPath, nil)
+	authorizedRequest.Header.Set("Authorization", "Bearer operations-token")
+	authorized := httptest.NewRecorder()
+	handler.ServeHTTP(authorized, authorizedRequest)
+	if authorized.Code != http.StatusOK {
+		t.Fatalf("authorized snapshot status=%d body=%s", authorized.Code, authorized.Body.String())
+	}
+	publicResponse := httptest.NewRecorder()
+	handler.ServeHTTP(publicResponse, httptest.NewRequest(http.MethodGet, "/live", nil))
+	if publicResponse.Code != http.StatusNoContent {
+		t.Fatalf("public route status=%d", publicResponse.Code)
 	}
 }

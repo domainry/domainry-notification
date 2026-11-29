@@ -59,6 +59,13 @@ func (p *SQLPersistence) Database() *sql.DB {
 	return p.database
 }
 
+func (p *SQLPersistence) monitoringDialect() (modulehost.Dialect, error) {
+	if p == nil || p.database == nil {
+		return nil, fmt.Errorf("Notification SaaS monitoring persistence is unavailable")
+	}
+	return p.engine.Renderer(p.schema, "")
+}
+
 // PrepareApplication applies immutable migrations and returns the dialect for
 // one exact physical application namespace. A process mutex plus a
 // database-session advisory lock serialize both same-process and multi-instance

@@ -13,6 +13,7 @@ import (
 	sharedoperation "github.com/domainry/domainry-foundation/operation"
 	"github.com/domainry/domainry-foundation/requestcontext"
 	identitysdk "github.com/domainry/domainry-identity-sdk"
+	monitoringmodulehost "github.com/domainry/domainry-monitoring-sdk/modulehost"
 	notificationsdk "github.com/domainry/domainry-notification-sdk"
 	"github.com/domainry/domainry-notification-sdk/contract"
 	"github.com/domainry/domainry-notification-sdk/contracttest"
@@ -180,6 +181,19 @@ func TestModuleFactoryContractAndBorrowedDatabaseLifecycle(t *testing.T) {
 	}
 	if err := modulehttp.ValidateAdapter(provider.HTTPAdapters()[0]); err != nil {
 		t.Fatal(err)
+	}
+	monitoringBinding, ok := binding.(interface {
+		MonitoringProvider() monitoringmodulehost.Provider
+		SetMonitoringProviderWorkerLaneRunning(string, bool)
+	})
+	if !ok || monitoringBinding.MonitoringProvider() == nil || monitoringBinding.MonitoringProvider().Descriptor().Owner != "notification" {
+		t.Fatalf("Notification Module monitoring bridge=%v", monitoringBinding)
+	}
+	monitoringBinding.SetMonitoringProviderWorkerLaneRunning("inbox", true)
+	monitoringBinding.SetMonitoringProviderWorkerLaneRunning("delivery", true)
+	monitoringObservation, err := monitoringBinding.MonitoringProvider().Observe(t.Context())
+	if err != nil || monitoringObservation.Capacities[1].Meta.Availability != "available" {
+		t.Fatalf("Notification Module monitoring observation=%+v err=%v", monitoringObservation, err)
 	}
 	adapter := provider.HTTPAdapters()[0]
 	routes := adapter.Routes()

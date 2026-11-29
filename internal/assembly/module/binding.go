@@ -11,6 +11,7 @@ import (
 	"github.com/domainry/domainry-foundation/mutation"
 	identitysdk "github.com/domainry/domainry-identity-sdk"
 	identityprincipal "github.com/domainry/domainry-identity-sdk/authorization/principal"
+	monitoringmodulehost "github.com/domainry/domainry-monitoring-sdk/modulehost"
 	notificationsdk "github.com/domainry/domainry-notification-sdk"
 	"github.com/domainry/domainry-notification-sdk/contract"
 	"github.com/domainry/domainry-notification-sdk/modulehost"
@@ -23,6 +24,7 @@ import (
 	notification "github.com/domainry/domainry-notification/internal/domain/notification/model"
 	"github.com/domainry/domainry-notification/internal/domain/template/service"
 	sqlstore "github.com/domainry/domainry-notification/internal/infrastructure/persistence"
+	notificationmonitoring "github.com/domainry/domainry-notification/internal/monitoring"
 )
 
 type binding struct {
@@ -48,6 +50,8 @@ type binding struct {
 	workNotifier         modulehost.WorkNotifier
 	clock                modulehost.Clock
 	templateCapabilities []contract.NotificationTemplateCapability
+	monitoringProvider   monitoringmodulehost.Provider
+	monitoringRuntime    *notificationmonitoring.RuntimeState
 	migrationMu          sync.RWMutex
 	adapters             []modulehttp.Adapter
 }
