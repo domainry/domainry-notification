@@ -2,8 +2,12 @@ package eventstore
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"strings"
 
+	"github.com/domainry/domainry-foundation/requestcontext"
+	"github.com/domainry/domainry-foundation/telemetry"
 	"github.com/domainry/domainry-notification/internal/domain/inbox/service"
 	notification "github.com/domainry/domainry-notification/internal/domain/notification/model"
 	"github.com/domainry/domainry-notification/internal/infrastructure/persistence/database/timejson"
@@ -11,7 +15,7 @@ import (
 )
 
 var eventColumns = []string{
-	"event_id", "workspace_id", "source", "source_event_id", "status", "payload_json", "attempt_count",
+	"event_id", "workspace_id", "source", "source_event_id", "status", "payload_json", "trace_context", "attempt_count",
 	"next_attempt_at", "last_error_code", "lease_owner", "lease_expires_at", "fencing_token",
 	"occurred_at", "created_at", "updated_at",
 }
@@ -36,6 +40,11 @@ func (s *Store) InsertEvent(ctx context.Context, executor sqlhost.Executor, even
 	if err != nil {
 		return fmt.Errorf("encode notification event: %w", err)
 	}
+	traceContext, err := durableTraceContext(ctx, event.EventID)
+	if err != nil {
+		return err
+	}
+	event.TraceContext = traceContext
 	ctx = s.workspaceScope.Context(ctx, event.WorkspaceID)
 	_, err = s.WorkspaceInsert(ctx, executor, event.WorkspaceID.String(), "_notification_events", eventColumns, eventValues(event, string(raw))...)
 	if err != nil {
@@ -46,8 +55,17 @@ func (s *Store) InsertEvent(ctx context.Context, executor sqlhost.Executor, even
 
 func eventValues(event inbox.Event, raw string) []any {
 	return []any{
-		event.EventID, event.WorkspaceID.String(), event.Source, event.SourceEventID, string(event.Status), raw, event.AttemptCount,
+		event.EventID, event.WorkspaceID.String(), event.Source, event.SourceEventID, string(event.Status), raw, string(event.TraceContext), event.AttemptCount,
 		notification.TimestampMillis(event.NextAttemptAt), event.LastErrorCode, event.LeaseOwner, notification.TimestampMillis(event.LeaseExpiresAt), event.FencingToken,
 		notification.TimestampMillis(event.OccurredAt), notification.TimestampMillis(event.CreatedAt), notification.TimestampMillis(event.UpdatedAt),
 	}
+}
+
+func durableTraceContext(ctx context.Context, executionID string) ([]byte, error) {
+	ctx = requestcontext.WithOwnerExecutionID(ctx, strings.TrimSpace(executionID))
+	encoded, err := json.Marshal(telemetry.CaptureAsyncLink(ctx))
+	if err != nil {
+		return nil, fmt.Errorf("encode Notification durable trace context: %w", err)
+	}
+	return encoded, nil
 }

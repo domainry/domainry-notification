@@ -86,4 +86,5 @@ type Plan struct {
 	FencingToken             int64                    `json:"fencing_token"`
 	CreatedAt                string                   `json:"created_at"`
 	UpdatedAt                string                   `json:"updated_at"`
+	TraceContext             []byte                   `json:"-"`
 }

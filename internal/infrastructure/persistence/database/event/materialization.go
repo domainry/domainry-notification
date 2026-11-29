@@ -28,7 +28,7 @@ var alertGroupColumns = []string{
 }
 
 var deliveryColumns = []string{
-	"delivery_id", "workspace_id", "event_id", "channel", "status", "payload_json", "attempt_count", "next_attempt_at",
+	"delivery_id", "workspace_id", "event_id", "channel", "status", "payload_json", "trace_context", "attempt_count", "next_attempt_at",
 	"last_error_code", "outbox_message_id", "lease_owner", "lease_expires_at", "fencing_token", "created_at", "updated_at",
 }
 
@@ -197,8 +197,13 @@ func (s *Store) insertChannelPlan(ctx context.Context, tx *sql.Tx, plan delivery
 	if err != nil {
 		return fmt.Errorf("encode notification channel plan: %w", err)
 	}
+	traceContext, err := durableTraceContext(ctx, plan.DeliveryID)
+	if err != nil {
+		return err
+	}
+	plan.TraceContext = traceContext
 	_, err = s.WorkspaceInsert(ctx, tx, plan.WorkspaceID.String(), notificationDeliveriesTable, deliveryColumns, plan.DeliveryID, plan.WorkspaceID.String(), plan.EventID, plan.Channel,
-		plan.Status, string(raw), plan.AttemptCount, notification.TimestampMillis(plan.NextAttemptAt), plan.LastErrorCode, plan.OutboxMessageID, plan.LeaseOwner, notification.TimestampMillis(plan.LeaseExpiresAt),
+		plan.Status, string(raw), string(plan.TraceContext), plan.AttemptCount, notification.TimestampMillis(plan.NextAttemptAt), plan.LastErrorCode, plan.OutboxMessageID, plan.LeaseOwner, notification.TimestampMillis(plan.LeaseExpiresAt),
 		plan.FencingToken, notification.TimestampMillis(plan.CreatedAt), notification.TimestampMillis(plan.UpdatedAt))
 	if err != nil {
 		return fmt.Errorf("insert notification channel plan: %w", err)

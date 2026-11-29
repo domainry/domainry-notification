@@ -12,6 +12,7 @@ import (
 	"github.com/domainry/domainry-foundation/worker"
 	notification "github.com/domainry/domainry-notification/internal/domain/notification/model"
 	"github.com/domainry/domainry-notification/internal/domain/template/service"
+	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
 )
 
@@ -104,25 +105,40 @@ func (p *Processor) Process(ctx context.Context, workspaceID notification.Worksp
 
 func (p *Processor) processImmediate(ctx context.Context, candidate Plan, now time.Time) (bool, error) {
 	claimed, deliverable, err := p.claimDeliverable(ctx, candidate, now)
-	if err != nil || !deliverable {
+	if claimed.DeliveryID == "" {
 		return false, err
+	}
+	ctx, span := startDeliveryDispatchTrace(ctx, claimed, now)
+	if err != nil {
+		finishDeliveryDispatchTrace(span, "", err)
+		return false, err
+	}
+	if !deliverable {
+		finishDeliveryDispatchTrace(span, "cancelled", nil)
+		return false, nil
 	}
 	receipt, err := p.dispatch(ctx, claimed, now)
 	if err != nil {
 		if notification.ErrorCode(err) == "backend.notification.recipient_push_target_missing" {
 			if cancelErr := p.plans.CancelPlan(ctx, claimed, "backend.notification.recipient_push_target_missing", notification.Timestamp(now)); cancelErr != nil {
+				finishDeliveryDispatchTrace(span, "", errors.Join(err, cancelErr))
 				return false, errors.Join(err, cancelErr)
 			}
+			finishDeliveryDispatchTrace(span, "cancelled", nil)
 			return true, nil
 		}
 		if failureErr := p.recordFailure(ctx, claimed, err, now); failureErr != nil {
+			finishDeliveryDispatchTrace(span, "", errors.Join(err, failureErr))
 			return false, failureErr
 		}
+		finishDeliveryDispatchTrace(span, "", err)
 		return false, nil
 	}
 	if err := p.plans.CompletePlan(ctx, claimed, receipt.MessageID, notification.Timestamp(now)); err != nil {
+		finishDeliveryDispatchTrace(span, "", err)
 		return false, err
 	}
+	finishDeliveryDispatchTrace(span, "planned", nil)
 	return true, nil
 }
 
@@ -159,19 +175,44 @@ func (p *Processor) processDigest(ctx context.Context, candidates []Plan, now ti
 	if len(claimed) == 0 {
 		return 0, nil
 	}
+	type tracedPlan struct {
+		span trace.Span
+	}
+	traced := make([]tracedPlan, 0, len(claimed))
+	additionalLinks := make([]trace.Link, 0, len(claimed)-1)
+	for _, plan := range claimed[1:] {
+		if link, valid := deliverySpanLink(plan.TraceContext); valid {
+			additionalLinks = append(additionalLinks, link)
+		}
+	}
+	dispatchCtx, span := startDeliveryDispatchTrace(ctx, claimed[0], now, additionalLinks...)
+	traced = append(traced, tracedPlan{span: span})
+	for _, plan := range claimed[1:] {
+		_, planSpan := startDeliveryDispatchTrace(ctx, plan, now)
+		traced = append(traced, tracedPlan{span: planSpan})
+	}
+	finishAll := func(outcome string, err error) {
+		for _, value := range traced {
+			finishDeliveryDispatchTrace(value.span, outcome, err)
+		}
+	}
 	aggregate := digestPlan(claimed)
-	receipt, err := p.dispatch(ctx, aggregate, now)
+	receipt, err := p.dispatch(dispatchCtx, aggregate, now)
 	if err != nil {
 		for _, plan := range claimed {
-			if failureErr := p.recordFailure(ctx, plan, err, now); failureErr != nil {
+			if failureErr := p.recordFailure(dispatchCtx, plan, err, now); failureErr != nil {
+				finishAll("", errors.Join(err, failureErr))
 				return 0, failureErr
 			}
 		}
+		finishAll("", err)
 		return 0, nil
 	}
-	if err := p.plans.CompletePlanBatch(ctx, claimed, receipt.MessageID, notification.Timestamp(now)); err != nil {
+	if err := p.plans.CompletePlanBatch(dispatchCtx, claimed, receipt.MessageID, notification.Timestamp(now)); err != nil {
+		finishAll("", err)
 		return 0, err
 	}
+	finishAll("planned", nil)
 	return len(claimed), nil
 }
 

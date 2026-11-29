@@ -217,17 +217,18 @@ func (s *Store) planByID(ctx context.Context, workspaceID notification.Workspace
 func scanPlan(row scanner) (delivery.Plan, error) {
 	var plan delivery.Plan
 	var physicalID int64
-	var deliveryID, workspaceID, eventID, channel, status, raw, lastErrorCode, outboxMessageID, leaseOwner string
+	var deliveryID, workspaceID, eventID, channel, status, raw, traceContext, lastErrorCode, outboxMessageID, leaseOwner string
 	var nextAttemptAt, leaseExpiresAt, createdAt, updatedAt int64
 	var attemptCount int
 	var fencingToken int64
-	if err := row.Scan(&physicalID, &deliveryID, &workspaceID, &eventID, &channel, &status, &raw, &attemptCount, &nextAttemptAt, &lastErrorCode, &outboxMessageID, &leaseOwner, &leaseExpiresAt, &fencingToken, &createdAt, &updatedAt); err != nil {
+	if err := row.Scan(&physicalID, &deliveryID, &workspaceID, &eventID, &channel, &status, &raw, &traceContext, &attemptCount, &nextAttemptAt, &lastErrorCode, &outboxMessageID, &leaseOwner, &leaseExpiresAt, &fencingToken, &createdAt, &updatedAt); err != nil {
 		return plan, err
 	}
 	if err := timejson.Unmarshal([]byte(raw), &plan); err != nil {
 		return plan, fmt.Errorf("decode notification channel plan: %w", err)
 	}
 	plan.ID, plan.DeliveryID, plan.WorkspaceID, plan.EventID, plan.Channel, plan.Status = physicalID, deliveryID, notification.WorkspaceID(workspaceID), eventID, channel, status
+	plan.TraceContext = append([]byte(nil), traceContext...)
 	plan.AttemptCount, plan.NextAttemptAt, plan.LastErrorCode, plan.OutboxMessageID = attemptCount, notification.MillisTimestamp(nextAttemptAt), lastErrorCode, outboxMessageID
 	plan.LeaseOwner, plan.LeaseExpiresAt, plan.FencingToken = leaseOwner, notification.MillisTimestamp(leaseExpiresAt), fencingToken
 	plan.CreatedAt, plan.UpdatedAt = notification.MillisTimestamp(createdAt), notification.MillisTimestamp(updatedAt)

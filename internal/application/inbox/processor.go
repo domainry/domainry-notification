@@ -93,12 +93,16 @@ func (p *Processor) processAt(ctx context.Context, workspaceID notification.Work
 	if err != nil || !found {
 		return false, err
 	}
+	ctx, span := startInboxMaterializeTrace(ctx, claimed, now)
 	if materializeErr := p.materialize(ctx, claimed); materializeErr != nil {
 		if retryErr := p.recordFailure(ctx, claimed, materializeErr, now); retryErr != nil {
+			finishInboxMaterializeTrace(span, errors.Join(materializeErr, retryErr))
 			return false, retryErr
 		}
+		finishInboxMaterializeTrace(span, materializeErr)
 		return false, nil
 	}
+	finishInboxMaterializeTrace(span, nil)
 	return true, nil
 }
 

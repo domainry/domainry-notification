@@ -255,13 +255,13 @@ type scanner interface{ Scan(...any) error }
 func scanEvent(row scanner) (inbox.Event, error) {
 	var value inbox.Event
 	var physicalID int64
-	var eventID, workspaceID, source, sourceEventID, status, raw string
+	var eventID, workspaceID, source, sourceEventID, status, raw, traceContext string
 	var attemptCount int
 	var lastErrorCode, leaseOwner string
 	var nextAttemptAt, leaseExpiresAt int64
 	var fencingToken int64
 	var occurredAt, createdAt, updatedAt int64
-	err := row.Scan(&physicalID, &eventID, &workspaceID, &source, &sourceEventID, &status, &raw, &attemptCount, &nextAttemptAt, &lastErrorCode, &leaseOwner, &leaseExpiresAt, &fencingToken, &occurredAt, &createdAt, &updatedAt)
+	err := row.Scan(&physicalID, &eventID, &workspaceID, &source, &sourceEventID, &status, &raw, &traceContext, &attemptCount, &nextAttemptAt, &lastErrorCode, &leaseOwner, &leaseExpiresAt, &fencingToken, &occurredAt, &createdAt, &updatedAt)
 	if err != nil {
 		return value, err
 	}
@@ -269,6 +269,7 @@ func scanEvent(row scanner) (inbox.Event, error) {
 		return value, fmt.Errorf("decode notification event: %w", err)
 	}
 	value.ID, value.EventID, value.WorkspaceID, value.Source, value.SourceEventID, value.Status = physicalID, eventID, notification.WorkspaceID(workspaceID), source, sourceEventID, inbox.EventStatus(status)
+	value.TraceContext = append([]byte(nil), traceContext...)
 	value.AttemptCount, value.NextAttemptAt, value.LastErrorCode = attemptCount, notification.MillisTimestamp(nextAttemptAt), lastErrorCode
 	value.LeaseOwner, value.LeaseExpiresAt, value.FencingToken = leaseOwner, notification.MillisTimestamp(leaseExpiresAt), fencingToken
 	value.OccurredAt, value.CreatedAt, value.UpdatedAt = notification.MillisTimestamp(occurredAt), notification.MillisTimestamp(createdAt), notification.MillisTimestamp(updatedAt)

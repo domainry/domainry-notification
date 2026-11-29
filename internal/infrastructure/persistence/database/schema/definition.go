@@ -25,7 +25,7 @@ var baseSchemaTables = []schemaTable{
 	{name: "_notification_deliveries", columns: []schemaColumn{
 		physicalID(), required("delivery_id", identifierColumn), required("workspace_id", identifierColumn), required("event_id", indexedTextColumn),
 		required("channel", indexedTextColumn), required("status", indexedTextColumn),
-		required("payload_json", documentColumn), defaulted("attempt_count", integerColumn, 0), defaulted("next_attempt_at", bigIntegerColumn, 0),
+		required("payload_json", documentColumn), defaulted("trace_context", documentColumn, "{}"), defaulted("attempt_count", integerColumn, 0), defaulted("next_attempt_at", bigIntegerColumn, 0),
 		defaulted("last_error_code", indexedTextColumn, ""), defaulted("outbox_message_id", indexedTextColumn, ""),
 		defaulted("lease_owner", indexedTextColumn, ""), defaulted("lease_expires_at", bigIntegerColumn, 0), defaulted("fencing_token", bigIntegerColumn, 0),
 		required("created_at", bigIntegerColumn), required("updated_at", bigIntegerColumn),
@@ -37,7 +37,7 @@ var baseSchemaTables = []schemaTable{
 	}},
 	{name: "_notification_events", columns: []schemaColumn{
 		physicalID(), required("event_id", identifierColumn), required("workspace_id", identifierColumn), required("source", indexedTextColumn), required("source_event_id", indexedTextColumn),
-		required("status", indexedTextColumn), required("payload_json", documentColumn), defaulted("attempt_count", integerColumn, 0),
+		required("status", indexedTextColumn), required("payload_json", documentColumn), defaulted("trace_context", documentColumn, "{}"), defaulted("attempt_count", integerColumn, 0),
 		defaulted("next_attempt_at", bigIntegerColumn, 0), defaulted("last_error_code", indexedTextColumn, ""), defaulted("lease_owner", indexedTextColumn, ""),
 		defaulted("lease_expires_at", bigIntegerColumn, 0), defaulted("fencing_token", bigIntegerColumn, 0), required("occurred_at", bigIntegerColumn),
 		required("created_at", bigIntegerColumn), required("updated_at", bigIntegerColumn),

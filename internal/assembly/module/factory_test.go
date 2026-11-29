@@ -189,6 +189,9 @@ func TestModuleFactoryContractAndBorrowedDatabaseLifecycle(t *testing.T) {
 	if !ok || monitoringBinding.MonitoringProvider() == nil || monitoringBinding.MonitoringProvider().Descriptor().Owner != "notification" {
 		t.Fatalf("Notification Module monitoring bridge=%v", monitoringBinding)
 	}
+	if _, ok := monitoringBinding.MonitoringProvider().(monitoringmodulehost.TraceDetailResolver); !ok {
+		t.Fatal("Notification Module monitoring bridge does not expose source-owned Trace details")
+	}
 	monitoringBinding.SetMonitoringProviderWorkerLaneRunning("inbox", true)
 	monitoringBinding.SetMonitoringProviderWorkerLaneRunning("delivery", true)
 	monitoringObservation, err := monitoringBinding.MonitoringProvider().Observe(t.Context())
