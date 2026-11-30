@@ -58,7 +58,7 @@ func TestProviderDeclaresExactNotificationInventoryAndUnknownQuota(t *testing.T)
 	}
 	provider.now = func() time.Time { return now }
 	descriptor := provider.Descriptor()
-	if !reflect.DeepEqual(descriptor.CapacityKeys, []string{capacityProviderQuota, capacityWorkerSlots}) || !reflect.DeepEqual(descriptor.QueueKeys, []string{queueDelivery}) || !reflect.DeepEqual(descriptor.DependencyKeys, []string{dependencyProvider}) || !reflect.DeepEqual(descriptor.SLOKeys, []string{sloDeliveryCompletion}) || !reflect.DeepEqual(descriptor.ControlKeys, []string{controlPause, controlRedrive, controlResume}) {
+	if !reflect.DeepEqual(descriptor.CapacityKeys, []string{capacityProviderQuota, capacityWorkerSlots}) || !reflect.DeepEqual(descriptor.QueueKeys, []string{queueDelivery}) || !reflect.DeepEqual(descriptor.DependencyKeys, []string{dependencyProvider}) || !reflect.DeepEqual(descriptor.SLOKeys, []string{sloDeliveryCompletion}) || len(descriptor.ControlKeys) != 0 {
 		t.Fatalf("unexpected descriptor inventory: %+v", descriptor)
 	}
 	observation, err := provider.Observe(t.Context())

@@ -18,9 +18,6 @@ const (
 	queueDelivery               = "notification.delivery"
 	dependencyProvider          = "notification.provider"
 	sloDeliveryCompletion       = "notification.delivery_completion"
-	controlPause                = "notification.pause"
-	controlRedrive              = "notification.redrive"
-	controlResume               = "notification.resume"
 	freshnessSeconds      int64 = 30
 )
 
@@ -54,7 +51,6 @@ func NewProvider(sources Sources, topology string) (*Provider, error) {
 		Owner: ownerNotification, Module: ownerNotification, Service: "domainry-notification", Topology: topology, FreshnessSeconds: freshnessSeconds,
 		CapacityKeys: []string{capacityProviderQuota, capacityWorkerSlots}, QueueKeys: []string{queueDelivery},
 		DependencyKeys: []string{dependencyProvider}, SLOKeys: []string{sloDeliveryCompletion},
-		ControlKeys: []string{controlPause, controlRedrive, controlResume},
 	})
 	return &Provider{sources: sources, descriptor: descriptor, now: func() time.Time { return time.Now().UTC() }}, nil
 }
@@ -100,11 +96,7 @@ func (provider *Provider) Observe(ctx context.Context) (monitoringcontract.Owner
 			providerDependency(runtime, observedAt),
 		},
 		SLOInputs: []monitoringcontract.SLOInput{deliveryCompletionSLO(persistence, observedAt)},
-		Controls: []monitoringcontract.ControlDescriptor{
-			{Key: controlPause, Label: "Pause Notification delivery", Effect: "write", Risk: "medium", Permission: "notification.operations.pause"},
-			{Key: controlRedrive, Label: "Redrive Notification dead letters", Effect: "write", Risk: "high", Permission: "notification.operations.redrive"},
-			{Key: controlResume, Label: "Resume Notification delivery", Effect: "write", Risk: "medium", Permission: "notification.operations.resume"},
-		},
+		Controls:  []monitoringcontract.ControlDescriptor{},
 	}
 	observation.Status = notificationStatus(observation)
 	return observation.Normalize(), nil
