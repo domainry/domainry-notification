@@ -10,7 +10,7 @@ require (
 	github.com/domainry/domainry-identity-sdk v0.1.50
 	github.com/domainry/domainry-metadata-sdk v0.1.22
 	github.com/domainry/domainry-monitoring-sdk v0.2.9
-	github.com/domainry/domainry-notification-sdk v0.1.28
+	github.com/domainry/domainry-notification-sdk v0.1.29
 	github.com/domainry/domainry-orm v0.1.36
 	github.com/go-sql-driver/mysql v1.10.0
 	github.com/jackc/pgx/v5 v5.10.0

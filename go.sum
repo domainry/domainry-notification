@@ -29,6 +29,8 @@ github.com/domainry/domainry-notification-sdk v0.1.27 h1:lHET+28l9HBAD/HZxdHjNEz
 github.com/domainry/domainry-notification-sdk v0.1.27/go.mod h1:lMGqlir3tSYGG2MFR7tUx6c7HIyIo8QhMQBa6Q2TJMk=
 github.com/domainry/domainry-notification-sdk v0.1.28 h1:15otVnXj/rYKLEjEeeZhCNKaWx7OAOwwJuTMgNysEEY=
 github.com/domainry/domainry-notification-sdk v0.1.28/go.mod h1:0ukIIqzFhyLHpeyNi87xa+CQS3eFAXZRSiUDti8xJ40=
+github.com/domainry/domainry-notification-sdk v0.1.29 h1:veaVdbu+sysB39tm6HcQN/y4l9F74YdqPOkA9Zplydw=
+github.com/domainry/domainry-notification-sdk v0.1.29/go.mod h1:0ukIIqzFhyLHpeyNi87xa+CQS3eFAXZRSiUDti8xJ40=
 github.com/domainry/domainry-orm v0.1.34 h1:uCF3QlJBJgG7n6J1Q2xS8XD9+645rW88iv9a0WlQXsI=
 github.com/domainry/domainry-orm v0.1.34/go.mod h1:gB/ooN737tsBYHbeHqCpngEprvdvZKp0Zygtzv+IPJY=
 github.com/domainry/domainry-orm v0.1.36 h1:b6j0jttPyt2z3GpmvTzS4kmEMFJ/z5tPehPZUpu75Ps=
