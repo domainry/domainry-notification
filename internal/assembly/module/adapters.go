@@ -26,25 +26,25 @@ func convertSlice[To any, From any](values []From) ([]To, error) {
 	return sdkadapter.ConvertSlice[To](values)
 }
 
-type workspaceScopeAdapter struct{ delegate modulehost.WorkspaceScope }
+type tenantScopeAdapter struct{ delegate modulehost.TenantScope }
 
-func (a workspaceScopeAdapter) Context(ctx context.Context, workspaceID notification.WorkspaceID) context.Context {
-	return a.delegate.Context(ctx, workspaceID.String())
+func (a tenantScopeAdapter) Context(ctx context.Context, tenantID notification.TenantID) context.Context {
+	return a.delegate.Context(ctx, tenantID.String())
 }
 
 type queueScopeAdapter struct{ delegate modulehost.QueueScopeIndex }
 
-func (a queueScopeAdapter) Register(ctx context.Context, executor sqlhost.Executor, kind notification.WorkKind, workspaceID notification.WorkspaceID, updatedAt string) error {
-	return a.delegate.Register(ctx, executor, string(kind), workspaceID.String(), updatedAt)
+func (a queueScopeAdapter) Register(ctx context.Context, executor sqlhost.Executor, kind notification.WorkKind, tenantID notification.TenantID, updatedAt string) error {
+	return a.delegate.Register(ctx, executor, string(kind), tenantID.String(), updatedAt)
 }
-func (a queueScopeAdapter) Workspaces(ctx context.Context, queryer sqlhost.Queryer, kind notification.WorkKind, limit int) ([]notification.WorkspaceID, error) {
-	values, err := a.delegate.Workspaces(ctx, queryer, string(kind), limit)
+func (a queueScopeAdapter) Tenants(ctx context.Context, queryer sqlhost.Queryer, kind notification.WorkKind, limit int) ([]notification.TenantID, error) {
+	values, err := a.delegate.Tenants(ctx, queryer, string(kind), limit)
 	if err != nil {
 		return nil, err
 	}
-	result := make([]notification.WorkspaceID, len(values))
+	result := make([]notification.TenantID, len(values))
 	for i := range values {
-		result[i] = notification.WorkspaceID(values[i])
+		result[i] = notification.TenantID(values[i])
 	}
 	return result, nil
 }
@@ -53,7 +53,7 @@ type workNotifierAdapter struct{ delegate modulehost.WorkNotifier }
 
 func (a workNotifierAdapter) Notify(ctx context.Context, work notification.Work) {
 	if a.delegate != nil {
-		a.delegate.Notify(ctx, modulehost.WorkLocator{Kind: string(work.Kind), WorkspaceID: work.WorkspaceID.String(), TaskID: work.TaskID})
+		a.delegate.Notify(ctx, modulehost.WorkLocator{Kind: string(work.Kind), TenantID: work.TenantID.String(), TaskID: work.TaskID})
 	}
 }
 
@@ -66,25 +66,25 @@ type recipientResolverAdapter struct {
 	nativePush nativePushRecipientResolver
 }
 
-func (a recipientResolverAdapter) FindRecipient(ctx context.Context, workspaceID notification.WorkspaceID, userID notification.UserID) (notification.Recipient, bool, error) {
+func (a recipientResolverAdapter) FindRecipient(ctx context.Context, tenantID notification.TenantID, userID notification.UserID) (notification.Recipient, bool, error) {
 	if a.delegate == nil {
 		return notification.Recipient{}, false, nil
 	}
-	value, found, err := a.delegate.FindRecipient(ctx, workspaceID.String(), userID.String())
+	value, found, err := a.delegate.FindRecipient(ctx, tenantID.String(), userID.String())
 	return notification.Recipient{ID: userID, Email: value.Email, Locale: value.Locale, Timezone: value.Timezone}, found, err
 }
 
-func (a recipientResolverAdapter) FindNativePushToken(ctx context.Context, workspaceID notification.WorkspaceID, userID notification.UserID, provider string) (string, bool, error) {
+func (a recipientResolverAdapter) FindNativePushToken(ctx context.Context, tenantID notification.TenantID, userID notification.UserID, provider string) (string, bool, error) {
 	if a.nativePush == nil {
 		return "", false, nil
 	}
-	return a.nativePush.FindNativePushToken(ctx, workspaceID.String(), userID.String(), provider)
+	return a.nativePush.FindNativePushToken(ctx, tenantID.String(), userID.String(), provider)
 }
 
 type recipientLocaleAdapter struct{ delegate modulehost.RecipientResolver }
 
-func (a recipientLocaleAdapter) RecipientLocale(ctx context.Context, workspaceID notification.WorkspaceID, userID notification.UserID) (string, error) {
-	value, found, err := a.delegate.FindRecipient(ctx, workspaceID.String(), userID.String())
+func (a recipientLocaleAdapter) RecipientLocale(ctx context.Context, tenantID notification.TenantID, userID notification.UserID) (string, error) {
+	value, found, err := a.delegate.FindRecipient(ctx, tenantID.String(), userID.String())
 	if err != nil || !found {
 		return "", err
 	}
@@ -130,11 +130,11 @@ func (a deliveryGatewayAdapter) Dispatch(ctx context.Context, request delivery.D
 		}
 		fallbacks[index] = modulehost.DeliveryFallback{ConnectorKey: fallback.ConnectorKey, ConnectionKey: fallback.ConnectionKey, Operation: fallback.Operation, Rendered: content}
 	}
-	receipt, err := a.delegate.Dispatch(ctx, modulehost.DeliveryRequest{WorkspaceID: request.WorkspaceID.String(), PlanID: request.PlanID, EventID: request.EventID, Channel: request.Channel, ConnectorKey: request.ConnectorKey, ConnectionKey: request.ConnectionKey, Operation: request.Operation, DedupeKey: request.DeduplicationKey, DeliverAfter: request.Decision.DeliverAfter, CreatedAt: request.CreatedAt.UTC().Format(time.RFC3339Nano), Rendered: rendered, Fallbacks: fallbacks})
+	receipt, err := a.delegate.Dispatch(ctx, modulehost.DeliveryRequest{TenantID: request.TenantID.String(), PlanID: request.PlanID, EventID: request.EventID, Channel: request.Channel, ConnectorKey: request.ConnectorKey, ConnectionKey: request.ConnectionKey, Operation: request.Operation, DedupeKey: request.DeduplicationKey, DeliverAfter: request.Decision.DeliverAfter, CreatedAt: request.CreatedAt.UTC().Format(time.RFC3339Nano), Rendered: rendered, Fallbacks: fallbacks})
 	return delivery.DispatchReceipt{MessageID: receipt.MessageID, AcceptedAt: request.CreatedAt}, err
 }
 
-var _ sqlstore.WorkspaceScope = workspaceScopeAdapter{}
+var _ sqlstore.TenantScope = tenantScopeAdapter{}
 var _ sqlstore.QueueScopeIndex = queueScopeAdapter{}
 var _ inbox.WorkNotifier = workNotifierAdapter{}
 var _ apptemplate.PublicationWorkNotifier = workNotifierAdapter{}

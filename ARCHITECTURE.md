@@ -49,7 +49,7 @@ worker scheduling, claim leases, retry policy execution, or cross-capability
 use-case orchestration.
 
 The host owns authentication and translates its principal into explicit
-workspace, actor, recipient, and adapter values before invoking this module.
+tenant, actor, recipient, and adapter values before invoking this module.
 
 The internal inbox mailbox service accepts that already-authorized query scope and owns
 mailbox behavior. The internal action resolver only resolves catalog-backed semantic
@@ -67,11 +67,11 @@ transaction or worker packages.
 
 ## Schema tenancy
 
-All seven notification-owned durable tables are workspace scoped: events,
+All seven notification-owned durable tables are tenant scoped: events,
 deliveries, delivery attempts, inbox items, alert groups, delegations and typed
 user settings. Notification accepts only an exact same-key Identity
 `data_scope=all`, which deliberately adds no row-level data predicate; every
-durable access still uses the bound workspace predicate. Templates and delivery
+durable access still uses the bound tenant predicate. Templates and delivery
 policies use shared Definitions, publication requests use shared Operations,
 cutover state uses shared Operation Controls, and retention payloads use the
 Lifecycle ArchiveStore. Embedded mode borrows that Artifact-backed port from
@@ -86,7 +86,7 @@ bundle.
 
 `module.SchemaOwnership` is the public authoritative machine-readable inventory;
 its implementation delegates to the internal SQL adapter.
-Only workspace-scoped tables participate in host RLS and workspace-retirement
+Only tenant-scoped tables participate in host RLS and tenant-retirement
 workflows. A table must not be moved between scopes as a naming-only refactor;
 that is a data migration and authorization change.
 

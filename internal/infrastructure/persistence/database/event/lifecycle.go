@@ -22,10 +22,10 @@ var failureCodePattern = regexp.MustCompile(`^[a-z][a-z0-9_.-]{0,159}$`)
 var failureStages = map[string]bool{"event_parse": true, "render": true, "audience_resolution": true, "materialization": true}
 
 func (s *Store) Enqueue(ctx context.Context, event inbox.Event) (inbox.Event, bool, error) {
-	if event.WorkspaceID == "" {
-		return inbox.Event{}, false, fmt.Errorf("notification event workspace is required")
+	if event.TenantID == "" {
+		return inbox.Event{}, false, fmt.Errorf("notification event tenant is required")
 	}
-	ctx = s.workspaceScope.Context(ctx, event.WorkspaceID)
+	ctx = s.tenantScope.Context(ctx, event.TenantID)
 	tx, err := s.Database.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
 	if err != nil {
 		return inbox.Event{}, false, fmt.Errorf("begin notification event enqueue: %w", err)
@@ -35,14 +35,14 @@ func (s *Store) Enqueue(ctx context.Context, event inbox.Event) (inbox.Event, bo
 		err = tx.Commit()
 	}
 	if err == nil {
-		stored, found, readErr := s.eventBySource(ctx, event.WorkspaceID, event.Source, event.SourceEventID)
+		stored, found, readErr := s.eventBySource(ctx, event.TenantID, event.Source, event.SourceEventID)
 		if readErr != nil || !found {
 			return inbox.Event{}, false, readErr
 		}
 		return stored, true, nil
 	}
 	_ = tx.Rollback()
-	existing, found, readErr := s.eventBySource(ctx, event.WorkspaceID, event.Source, event.SourceEventID)
+	existing, found, readErr := s.eventBySource(ctx, event.TenantID, event.Source, event.SourceEventID)
 	if readErr != nil {
 		return inbox.Event{}, false, fmt.Errorf("enqueue notification event: %w", err)
 	}
@@ -98,17 +98,17 @@ func (s *Store) ListDue(ctx context.Context, now string, limit int) ([]inbox.Eve
 	if limit <= 0 {
 		limit = 25
 	}
-	workspaces, err := s.queueScopes.Workspaces(ctx, s.Database, notification.WorkInboxEvent, workspaceScanLimit(limit))
+	tenants, err := s.queueScopes.Tenants(ctx, s.Database, notification.WorkInboxEvent, tenantScanLimit(limit))
 	if err != nil {
 		return nil, err
 	}
 	values := []inbox.Event{}
-	for _, workspaceID := range workspaces {
-		workspaceValues, listErr := s.listDueForWorkspace(s.workspaceScope.Context(ctx, workspaceID), workspaceID, now, limit)
+	for _, tenantID := range tenants {
+		tenantValues, listErr := s.listDueForTenant(s.tenantScope.Context(ctx, tenantID), tenantID, now, limit)
 		if listErr != nil {
 			return nil, listErr
 		}
-		values = append(values, workspaceValues...)
+		values = append(values, tenantValues...)
 	}
 	sort.SliceStable(values, func(i, j int) bool {
 		if values[i].OccurredAt == values[j].OccurredAt {
@@ -122,10 +122,10 @@ func (s *Store) ListDue(ctx context.Context, now string, limit int) ([]inbox.Eve
 	return values, nil
 }
 
-func (s *Store) listDueForWorkspace(ctx context.Context, workspaceID notification.WorkspaceID, now string, limit int) ([]inbox.Event, error) {
+func (s *Store) listDueForTenant(ctx context.Context, tenantID notification.TenantID, now string, limit int) ([]inbox.Event, error) {
 	nowMillis := notification.TimestampMillis(now)
 	due := query.Or(query.And(query.Equal("status", "queued"), query.Or(query.Equal("next_attempt_at", int64(0)), query.LessThanOrEqual("next_attempt_at", nowMillis))), query.And(query.Equal("status", "processing"), query.LessThanOrEqual("lease_expires_at", nowMillis)))
-	queryValue, args, err := query.NewWorkspaceSelectBuilder(s.Renderer, "_notification_events", workspaceID.String()).Columns(eventReadColumns...).Where(due).OrderBy(query.Ascending("occurred_at"), query.Ascending("id")).Limit(limit).Build()
+	queryValue, args, err := query.NewTenantSelectBuilder(s.Renderer, "_notification_events", tenantID.String()).Columns(eventReadColumns...).Where(due).OrderBy(query.Ascending("occurred_at"), query.Ascending("id")).Limit(limit).Build()
 	if err != nil {
 		return nil, err
 	}
@@ -145,15 +145,15 @@ func (s *Store) listDueForWorkspace(ctx context.Context, workspaceID notificatio
 	return values, rows.Err()
 }
 
-func (s *Store) Claim(ctx context.Context, workspaceID notification.WorkspaceID, eventID, owner, now, expiresAt string) (inbox.Event, bool, error) {
+func (s *Store) Claim(ctx context.Context, tenantID notification.TenantID, eventID, owner, now, expiresAt string) (inbox.Event, bool, error) {
 	eventID, owner, now, expiresAt = strings.TrimSpace(eventID), strings.TrimSpace(owner), strings.TrimSpace(now), strings.TrimSpace(expiresAt)
-	if workspaceID == "" || eventID == "" || owner == "" || now == "" || expiresAt == "" {
+	if tenantID == "" || eventID == "" || owner == "" || now == "" || expiresAt == "" {
 		return inbox.Event{}, false, fmt.Errorf("notification event claim identity and lease are required")
 	}
-	ctx = s.workspaceScope.Context(ctx, workspaceID)
+	ctx = s.tenantScope.Context(ctx, tenantID)
 	nowMillis, expiresAtMillis := notification.TimestampMillis(now), notification.TimestampMillis(expiresAt)
 	due := query.Or(query.And(query.Equal("status", "queued"), query.Or(query.Equal("next_attempt_at", int64(0)), query.LessThanOrEqual("next_attempt_at", nowMillis))), query.And(query.Equal("status", "processing"), query.LessThanOrEqual("lease_expires_at", nowMillis)))
-	queryValue, args, err := query.NewWorkspaceUpdateBuilder(s.Renderer, "_notification_events", workspaceID.String()).Set("status", "processing").Set("lease_owner", owner).Set("lease_expires_at", expiresAtMillis).SetExpression("fencing_token", query.Add(query.Column("fencing_token"), query.Value(1))).Set("updated_at", nowMillis).Where(query.And(query.Equal("event_id", eventID), due)).Build()
+	queryValue, args, err := query.NewTenantUpdateBuilder(s.Renderer, "_notification_events", tenantID.String()).Set("status", "processing").Set("lease_owner", owner).Set("lease_expires_at", expiresAtMillis).SetExpression("fencing_token", query.Add(query.Column("fencing_token"), query.Value(1))).Set("updated_at", nowMillis).Where(query.And(query.Equal("event_id", eventID), due)).Build()
 	if err != nil {
 		return inbox.Event{}, false, err
 	}
@@ -165,7 +165,7 @@ func (s *Store) Claim(ctx context.Context, workspaceID notification.WorkspaceID,
 	if err != nil || count != 1 {
 		return inbox.Event{}, false, err
 	}
-	return s.eventByID(ctx, workspaceID, eventID)
+	return s.eventByID(ctx, tenantID, eventID)
 }
 
 func (s *Store) Retry(ctx context.Context, event inbox.Event, stage, errorCode, nextAttemptAt, updatedAt string) error {
@@ -181,13 +181,13 @@ func (s *Store) transitionFailure(ctx context.Context, event inbox.Event, status
 	if !failureStages[stage] || !failureCodePattern.MatchString(errorCode) {
 		return fmt.Errorf("notification event failure evidence requires a safe stage and error code")
 	}
-	ctx = s.workspaceScope.Context(ctx, event.WorkspaceID)
+	ctx = s.tenantScope.Context(ctx, event.TenantID)
 	tx, err := s.Database.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	queryValue, args, err := query.NewWorkspaceUpdateBuilder(s.Renderer, "_notification_events", event.WorkspaceID.String()).Set("status", string(status)).SetExpression("attempt_count", query.Add(query.Column("attempt_count"), query.Value(1))).Set("next_attempt_at", notification.TimestampMillis(nextAttemptAt)).Set("last_error_code", errorCode).Set("lease_owner", "").Set("lease_expires_at", int64(0)).Set("updated_at", notification.TimestampMillis(updatedAt)).Where(query.And(query.Equal("event_id", event.EventID), query.Equal("status", "processing"), query.Equal("lease_owner", event.LeaseOwner), query.Equal("fencing_token", event.FencingToken))).Build()
+	queryValue, args, err := query.NewTenantUpdateBuilder(s.Renderer, "_notification_events", event.TenantID.String()).Set("status", string(status)).SetExpression("attempt_count", query.Add(query.Column("attempt_count"), query.Value(1))).Set("next_attempt_at", notification.TimestampMillis(nextAttemptAt)).Set("last_error_code", errorCode).Set("lease_owner", "").Set("lease_expires_at", int64(0)).Set("updated_at", notification.TimestampMillis(updatedAt)).Where(query.And(query.Equal("event_id", event.EventID), query.Equal("status", "processing"), query.Equal("lease_owner", event.LeaseOwner), query.Equal("fencing_token", event.FencingToken))).Build()
 	if err != nil {
 		return err
 	}
@@ -207,21 +207,21 @@ func (s *Store) transitionFailure(ctx context.Context, event inbox.Event, status
 		disposition, retryable = "dead_letter", 0
 	}
 	failure := inbox.EventFailure{
-		WorkspaceID: event.WorkspaceID, EventID: event.EventID, EventType: event.EventType, Source: event.Source, SourceEventID: event.SourceEventID,
+		TenantID: event.TenantID, EventID: event.EventID, EventType: event.EventType, Source: event.Source, SourceEventID: event.SourceEventID,
 		Stage: stage, ErrorCode: errorCode, Attempt: event.AttemptCount + 1, Disposition: disposition, Retryable: retryable == 1,
 		NextAttemptAt: strings.TrimSpace(nextAttemptAt), FencingToken: event.FencingToken, OccurredAt: strings.TrimSpace(updatedAt),
 	}
-	columns := []string{"workspace_id", "attempt_kind", "event_id", "delivery_id", "event_type", "source", "source_event_id", "channel", "stage", "error_code", "attempt", "disposition", "retryable", "next_attempt_at", "fencing_token", "occurred_at"}
-	_, err = s.WorkspaceInsert(ctx, tx, failure.WorkspaceID.String(), "_notification_delivery_attempts", columns, failure.WorkspaceID.String(), "event", failure.EventID, "", failure.EventType, failure.Source, failure.SourceEventID, "", failure.Stage, failure.ErrorCode, failure.Attempt, failure.Disposition, retryable, notification.TimestampMillis(failure.NextAttemptAt), failure.FencingToken, notification.TimestampMillis(failure.OccurredAt))
+	columns := []string{"tenant_id", "attempt_kind", "event_id", "delivery_id", "event_type", "source", "source_event_id", "channel", "stage", "error_code", "attempt", "disposition", "retryable", "next_attempt_at", "fencing_token", "occurred_at"}
+	_, err = s.TenantInsert(ctx, tx, failure.TenantID.String(), "_notification_delivery_attempts", columns, failure.TenantID.String(), "event", failure.EventID, "", failure.EventType, failure.Source, failure.SourceEventID, "", failure.Stage, failure.ErrorCode, failure.Attempt, failure.Disposition, retryable, notification.TimestampMillis(failure.NextAttemptAt), failure.FencingToken, notification.TimestampMillis(failure.OccurredAt))
 	if err != nil {
 		return fmt.Errorf("record notification event failure: %w", err)
 	}
 	return tx.Commit()
 }
 
-func (s *Store) eventByID(ctx context.Context, workspaceID notification.WorkspaceID, eventID string) (inbox.Event, bool, error) {
-	ctx = s.workspaceScope.Context(ctx, workspaceID)
-	queryValue, args, err := query.NewWorkspaceSelectBuilder(s.Renderer, "_notification_events", workspaceID.String()).Columns(eventReadColumns...).Where(query.Equal("event_id", strings.TrimSpace(eventID))).Build()
+func (s *Store) eventByID(ctx context.Context, tenantID notification.TenantID, eventID string) (inbox.Event, bool, error) {
+	ctx = s.tenantScope.Context(ctx, tenantID)
+	queryValue, args, err := query.NewTenantSelectBuilder(s.Renderer, "_notification_events", tenantID.String()).Columns(eventReadColumns...).Where(query.Equal("event_id", strings.TrimSpace(eventID))).Build()
 	if err != nil {
 		return inbox.Event{}, false, err
 	}
@@ -232,9 +232,9 @@ func (s *Store) eventByID(ctx context.Context, workspaceID notification.Workspac
 	return value, err == nil, err
 }
 
-func (s *Store) eventBySource(ctx context.Context, workspaceID notification.WorkspaceID, source, sourceEventID string) (inbox.Event, bool, error) {
-	ctx = s.workspaceScope.Context(ctx, workspaceID)
-	queryValue, args, err := query.NewWorkspaceSelectBuilder(s.Renderer, "_notification_events", workspaceID.String()).Columns(eventReadColumns...).Where(query.And(query.Equal("source", strings.TrimSpace(source)), query.Equal("source_event_id", strings.TrimSpace(sourceEventID)))).Build()
+func (s *Store) eventBySource(ctx context.Context, tenantID notification.TenantID, source, sourceEventID string) (inbox.Event, bool, error) {
+	ctx = s.tenantScope.Context(ctx, tenantID)
+	queryValue, args, err := query.NewTenantSelectBuilder(s.Renderer, "_notification_events", tenantID.String()).Columns(eventReadColumns...).Where(query.And(query.Equal("source", strings.TrimSpace(source)), query.Equal("source_event_id", strings.TrimSpace(sourceEventID)))).Build()
 	if err != nil {
 		return inbox.Event{}, false, err
 	}
@@ -245,8 +245,8 @@ func (s *Store) eventBySource(ctx context.Context, workspaceID notification.Work
 	return value, err == nil, err
 }
 
-func (s *Store) EventCommitted(ctx context.Context, workspaceID notification.WorkspaceID, source, sourceEventID string) (bool, error) {
-	_, found, err := s.eventBySource(ctx, workspaceID, source, sourceEventID)
+func (s *Store) EventCommitted(ctx context.Context, tenantID notification.TenantID, source, sourceEventID string) (bool, error) {
+	_, found, err := s.eventBySource(ctx, tenantID, source, sourceEventID)
 	return found, err
 }
 
@@ -255,20 +255,20 @@ type scanner interface{ Scan(...any) error }
 func scanEvent(row scanner) (inbox.Event, error) {
 	var value inbox.Event
 	var physicalID int64
-	var eventID, workspaceID, source, sourceEventID, status, raw, traceContext string
+	var eventID, tenantID, source, sourceEventID, status, raw, traceContext string
 	var attemptCount int
 	var lastErrorCode, leaseOwner string
 	var nextAttemptAt, leaseExpiresAt int64
 	var fencingToken int64
 	var occurredAt, createdAt, updatedAt int64
-	err := row.Scan(&physicalID, &eventID, &workspaceID, &source, &sourceEventID, &status, &raw, &traceContext, &attemptCount, &nextAttemptAt, &lastErrorCode, &leaseOwner, &leaseExpiresAt, &fencingToken, &occurredAt, &createdAt, &updatedAt)
+	err := row.Scan(&physicalID, &eventID, &tenantID, &source, &sourceEventID, &status, &raw, &traceContext, &attemptCount, &nextAttemptAt, &lastErrorCode, &leaseOwner, &leaseExpiresAt, &fencingToken, &occurredAt, &createdAt, &updatedAt)
 	if err != nil {
 		return value, err
 	}
 	if err := timejson.Unmarshal([]byte(raw), &value); err != nil {
 		return value, fmt.Errorf("decode notification event: %w", err)
 	}
-	value.ID, value.EventID, value.WorkspaceID, value.Source, value.SourceEventID, value.Status = physicalID, eventID, notification.WorkspaceID(workspaceID), source, sourceEventID, inbox.EventStatus(status)
+	value.ID, value.EventID, value.TenantID, value.Source, value.SourceEventID, value.Status = physicalID, eventID, notification.TenantID(tenantID), source, sourceEventID, inbox.EventStatus(status)
 	value.TraceContext = append([]byte(nil), traceContext...)
 	value.AttemptCount, value.NextAttemptAt, value.LastErrorCode = attemptCount, notification.MillisTimestamp(nextAttemptAt), lastErrorCode
 	value.LeaseOwner, value.LeaseExpiresAt, value.FencingToken = leaseOwner, notification.MillisTimestamp(leaseExpiresAt), fencingToken
@@ -284,4 +284,4 @@ func (s *Store) columns(columns []string) string {
 	return strings.Join(quoted, ", ")
 }
 
-func workspaceScanLimit(eventLimit int) int { return min(256, max(32, eventLimit*2)) }
+func tenantScanLimit(eventLimit int) int { return min(256, max(32, eventLimit*2)) }

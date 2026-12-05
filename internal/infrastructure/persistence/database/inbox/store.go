@@ -6,36 +6,36 @@ import (
 	"github.com/domainry/domainry-notification/internal/infrastructure/persistence/base"
 )
 
-// WorkspaceScope attaches the tenant boundary required by the host database.
-type WorkspaceScope interface {
-	Context(context.Context, notification.WorkspaceID) context.Context
+// TenantScope attaches the tenant boundary required by the host database.
+type TenantScope interface {
+	Context(context.Context, notification.TenantID) context.Context
 }
 
 type Config struct {
-	SQLStore       *base.SQLStore
-	WorkspaceScope WorkspaceScope
-	Clock          notification.Clock
-	WorkspaceID    notification.WorkspaceID
+	SQLStore    *base.SQLStore
+	TenantScope TenantScope
+	Clock       notification.Clock
+	TenantID    notification.TenantID
 }
 
 type Store struct {
 	*base.SQLStore
-	workspaceScope WorkspaceScope
-	clock          notification.Clock
-	workspaceID    notification.WorkspaceID
+	tenantScope TenantScope
+	clock       notification.Clock
+	tenantID    notification.TenantID
 }
 
 func New(config Config) *Store {
 	return &Store{
-		SQLStore:       config.SQLStore,
-		workspaceScope: config.WorkspaceScope,
-		clock:          config.Clock,
-		workspaceID:    config.WorkspaceID,
+		SQLStore:    config.SQLStore,
+		tenantScope: config.TenantScope,
+		clock:       config.Clock,
+		tenantID:    config.TenantID,
 	}
 }
 
-func (s *Store) requireWorkspace(workspaceID notification.WorkspaceID) error {
-	if workspaceID == "" || workspaceID != s.workspaceID {
+func (s *Store) requireTenant(tenantID notification.TenantID) error {
+	if tenantID == "" || tenantID != s.tenantID {
 		return base.ErrExactPermissionDenied
 	}
 	return nil

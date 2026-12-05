@@ -13,7 +13,7 @@ import (
 type EventStore interface {
 	Enqueue(context.Context, inboxmodel.Event) (inboxmodel.Event, bool, error)
 	ListDue(context.Context, string, int) ([]inboxmodel.Event, error)
-	Claim(context.Context, notification.WorkspaceID, string, string, string, string) (inboxmodel.Event, bool, error)
+	Claim(context.Context, notification.TenantID, string, string, string, string) (inboxmodel.Event, bool, error)
 	Materialize(context.Context, inboxmodel.Event, []inboxmodel.Item) error
 	Retry(context.Context, inboxmodel.Event, string, string, string, string) error
 	Fail(context.Context, inboxmodel.Event, string, string, string) error
@@ -30,18 +30,18 @@ type MailboxStore interface {
 }
 
 type SavedViewStore interface {
-	ListSavedViews(context.Context, notification.WorkspaceID, notification.UserID) ([]inboxmodel.SavedView, error)
-	SaveSavedView(context.Context, notification.WorkspaceID, notification.UserID, inboxmodel.SavedView) (inboxmodel.SavedView, error)
-	DeleteSavedView(context.Context, notification.WorkspaceID, notification.UserID, string) (bool, error)
+	ListSavedViews(context.Context, notification.TenantID, notification.UserID) ([]inboxmodel.SavedView, error)
+	SaveSavedView(context.Context, notification.TenantID, notification.UserID, inboxmodel.SavedView) (inboxmodel.SavedView, error)
+	DeleteSavedView(context.Context, notification.TenantID, notification.UserID, string) (bool, error)
 }
 
 type DelegationStore interface {
-	ListDelegations(context.Context, notification.WorkspaceID, notification.UserID) ([]inboxmodel.Delegation, error)
+	ListDelegations(context.Context, notification.TenantID, notification.UserID) ([]inboxmodel.Delegation, error)
 	SaveDelegation(context.Context, inboxmodel.Delegation) (inboxmodel.Delegation, error)
-	DeleteDelegation(context.Context, notification.WorkspaceID, notification.UserID, string) (bool, error)
-	ListActiveDelegatedOwnerIDs(context.Context, notification.WorkspaceID, notification.UserID, string) ([]notification.UserID, error)
+	DeleteDelegation(context.Context, notification.TenantID, notification.UserID, string) (bool, error)
+	ListActiveDelegatedOwnerIDs(context.Context, notification.TenantID, notification.UserID, string) ([]notification.UserID, error)
 }
 
 type MetricsStore interface {
-	GovernanceMetrics(context.Context, notification.WorkspaceID, string) (inboxmodel.GovernanceMetrics, error)
+	GovernanceMetrics(context.Context, notification.TenantID, string) (inboxmodel.GovernanceMetrics, error)
 }

@@ -28,16 +28,16 @@ type testClock struct{}
 
 func (testClock) Now() time.Time { return time.Date(2026, 8, 28, 0, 0, 0, 0, time.UTC) }
 
-type testWorkspaceScope struct{}
+type testTenantScope struct{}
 
-func (testWorkspaceScope) Context(ctx context.Context, _ string) context.Context { return ctx }
+func (testTenantScope) Context(ctx context.Context, _ string) context.Context { return ctx }
 
 type testQueueScopes struct{}
 
 func (testQueueScopes) Register(context.Context, modulehost.Executor, string, string, string) error {
 	return nil
 }
-func (testQueueScopes) Workspaces(context.Context, modulehost.Queryer, string, int) ([]string, error) {
+func (testQueueScopes) Tenants(context.Context, modulehost.Queryer, string, int) ([]string, error) {
 	return nil, nil
 }
 
@@ -78,7 +78,7 @@ func (identityBindingStub) Close(context.Context) error                { return 
 func (principalResolverStub) Resolve(ctx context.Context, request identitysdk.PrincipalResolutionRequest) (identitysdk.PrincipalResolution, error) {
 	bundle := identitysdk.AccessBundle{FunctionGrants: []identitysdk.FunctionGrant{{Resource: "*", Action: "*", Effect: identitysdk.EffectAllow}}}
 	return identitysdk.PrincipalResolution{
-		Principal:    identitysdk.Principal{Known: true, WorkspaceID: requestcontext.WorkspaceID(ctx), UserID: string(request.SubjectID), AccessBundle: &bundle},
+		Principal:    identitysdk.Principal{Known: true, TenantID: requestcontext.TenantID(ctx), UserID: string(request.SubjectID), AccessBundle: &bundle},
 		AccessBundle: bundle,
 	}, nil
 }
@@ -120,7 +120,7 @@ func (r *testMigrationRegistrar) ApplyOwnedMigrations(ctx context.Context, owner
 
 func (h testHost) Database() modulehost.Database                           { return h.database }
 func (h testHost) Dialect() modulehost.Dialect                             { return h.dialect }
-func (testHost) WorkspaceScope() modulehost.WorkspaceScope                 { return testWorkspaceScope{} }
+func (testHost) TenantScope() modulehost.TenantScope                       { return testTenantScope{} }
 func (testHost) QueueScopes() modulehost.QueueScopeIndex                   { return testQueueScopes{} }
 func (h testHost) RetentionArchiveStore() modulehost.RetentionArchiveStore { return h.archives }
 func (testHost) Identity() identitysdk.Binding                             { return identityBindingStub{} }
@@ -160,9 +160,9 @@ func TestModuleFactoryContractAndBorrowedDatabaseLifecycle(t *testing.T) {
 	host.database.SetMaxIdleConns(1)
 	factory := NewFactory(Options{})
 	contracttest.Run(t, func(testing.TB) (notificationsdk.Factory, notificationsdk.ApplicationRef) {
-		return moduleFactoryContractAdapter{factory: factory, host: host}, notificationsdk.ApplicationRef{WorkspaceID: "workspace", ApplicationKey: "runtime"}
+		return moduleFactoryContractAdapter{factory: factory, host: host}, notificationsdk.ApplicationRef{TenantID: "tenant", ApplicationKey: "runtime"}
 	})
-	binding, err := factory.OpenModule(t.Context(), notificationsdk.ApplicationRef{WorkspaceID: "workspace", ApplicationKey: "runtime"}, host)
+	binding, err := factory.OpenModule(t.Context(), notificationsdk.ApplicationRef{TenantID: "tenant", ApplicationKey: "runtime"}, host)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +219,7 @@ func TestModuleFactoryContractAndBorrowedDatabaseLifecycle(t *testing.T) {
 
 func TestModuleSystemTemplatesSynchronizeThroughOwnedStore(t *testing.T) {
 	host := newTestHost(t)
-	binding, err := NewFactory(Options{}).OpenModule(t.Context(), notificationsdk.ApplicationRef{WorkspaceID: "workspace", ApplicationKey: "runtime"}, host)
+	binding, err := NewFactory(Options{}).OpenModule(t.Context(), notificationsdk.ApplicationRef{TenantID: "tenant", ApplicationKey: "runtime"}, host)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,7 +239,7 @@ func TestModuleSystemTemplatesSynchronizeThroughOwnedStore(t *testing.T) {
 
 func TestModuleSystemAlertsReadOnlyExactApplicationScope(t *testing.T) {
 	host := newTestHost(t)
-	binding, err := NewFactory(Options{}).OpenModule(t.Context(), notificationsdk.ApplicationRef{WorkspaceID: "workspace", ApplicationKey: "runtime"}, host)
+	binding, err := NewFactory(Options{}).OpenModule(t.Context(), notificationsdk.ApplicationRef{TenantID: "tenant", ApplicationKey: "runtime"}, host)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,17 +247,17 @@ func TestModuleSystemAlertsReadOnlyExactApplicationScope(t *testing.T) {
 	if !ok || alerts.SystemAlerts() == nil {
 		t.Fatal("Module Binding did not expose system alert groups")
 	}
-	if _, found, err := alerts.SystemAlerts().GetAlertGroup(t.Context(), "workspace", "admin-1", "installation.integration.health.dead_letter"); err != nil || found {
+	if _, found, err := alerts.SystemAlerts().GetAlertGroup(t.Context(), "tenant", "admin-1", "installation.integration.health.dead_letter"); err != nil || found {
 		t.Fatalf("empty group found=%v err=%v", found, err)
 	}
-	if _, _, err := alerts.SystemAlerts().GetAlertGroup(t.Context(), "another-workspace", "admin-1", "installation.integration.health.dead_letter"); err == nil {
+	if _, _, err := alerts.SystemAlerts().GetAlertGroup(t.Context(), "another-tenant", "admin-1", "installation.integration.health.dead_letter"); err == nil {
 		t.Fatal("cross-application alert group read was accepted")
 	}
 }
 
 func TestModuleSystemMigrationExportsAndIdempotentlyReconcilesExactApplication(t *testing.T) {
 	host := newTestHost(t)
-	application := notificationsdk.ApplicationRef{WorkspaceID: "workspace", ApplicationKey: "runtime"}
+	application := notificationsdk.ApplicationRef{TenantID: "tenant", ApplicationKey: "runtime"}
 	binding, err := NewFactory(Options{}).OpenModule(t.Context(), application, host)
 	if err != nil {
 		t.Fatal(err)
@@ -268,7 +268,7 @@ func TestModuleSystemMigrationExportsAndIdempotentlyReconcilesExactApplication(t
 	}
 	const snapshotPayload = `{"recipient_user_ids":["user"],"snapshot":{"title":"Frozen title","body":"Frozen body","template_key":"report.completed","template_version":7,"template_content_hash":"sha256"}}`
 	storedAt := time.Date(2026, 8, 29, 1, 0, 0, 0, time.UTC).UnixMilli()
-	if _, err := host.database.Exec(`INSERT INTO _notification_events (event_id, workspace_id, source, source_event_id, status, payload_json, lease_owner, occurred_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, "leased-event", "workspace", "test", "source", "processing", snapshotPayload, "worker", storedAt, storedAt, storedAt); err != nil {
+	if _, err := host.database.Exec(`INSERT INTO _notification_events (event_id, tenant_id, source, source_event_id, status, payload_json, lease_owner, occurred_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, "leased-event", "tenant", "test", "source", "processing", snapshotPayload, "worker", storedAt, storedAt, storedAt); err != nil {
 		t.Fatal(err)
 	}
 	command := contract.NotificationMigrationCommand{MigrationID: "migration", At: time.Date(2026, 8, 29, 2, 0, 0, 0, time.UTC)}
@@ -348,7 +348,7 @@ func TestModuleSystemMigrationExportsAndIdempotentlyReconcilesExactApplication(t
 			return binding.(notificationsdk.SystemTemplateBinding).SystemTemplates().SyncPublished(t.Context(), nil)
 		},
 		func() error {
-			_, err := binding.(notificationsdk.SystemSubjectBinding).SystemSubjects().EraseSubject(t.Context(), "workspace", "subject", nil)
+			_, err := binding.(notificationsdk.SystemSubjectBinding).SystemSubjects().EraseSubject(t.Context(), "tenant", "subject", nil)
 			return err
 		},
 		func() error {
@@ -372,7 +372,7 @@ func TestModuleSystemMigrationExportsAndIdempotentlyReconcilesExactApplication(t
 	if err != nil {
 		t.Fatal(err)
 	}
-	if exported.Bundle.Source != (contract.NotificationPortableScope{WorkspaceID: "workspace", ApplicationKey: "runtime"}) || exported.Bundle.Fingerprint == "" || len(exported.Bundle.Tables) != 8 {
+	if exported.Bundle.Source != (contract.NotificationPortableScope{TenantID: "tenant", ApplicationKey: "runtime"}) || exported.Bundle.Fingerprint == "" || len(exported.Bundle.Tables) != 8 {
 		t.Fatalf("export=%+v", exported)
 	}
 	if status, err := migration.SystemMigration().Status(t.Context()); err != nil || status.BundleFingerprint != exported.Bundle.Fingerprint || status.ActiveLeases != 0 {
@@ -393,7 +393,7 @@ func TestModuleSystemMigrationExportsAndIdempotentlyReconcilesExactApplication(t
 		t.Fatalf("repeated receipt=%+v err=%v", repeated, err)
 	}
 	var importedSnapshot string
-	if err := targetHost.database.QueryRow(`SELECT payload_json FROM _notification_events WHERE workspace_id = ? AND event_id = ?`, "workspace", "leased-event").Scan(&importedSnapshot); err != nil {
+	if err := targetHost.database.QueryRow(`SELECT payload_json FROM _notification_events WHERE tenant_id = ? AND event_id = ?`, "tenant", "leased-event").Scan(&importedSnapshot); err != nil {
 		t.Fatal(err)
 	}
 	if importedSnapshot != snapshotPayload {
@@ -410,7 +410,7 @@ func TestModuleSystemMigrationExportsAndIdempotentlyReconcilesExactApplication(t
 
 func TestMigrationFreezeWaitsForInFlightWriterAndFencesFollowingWrites(t *testing.T) {
 	host := newTestHost(t)
-	application := notificationsdk.ApplicationRef{WorkspaceID: "workspace", ApplicationKey: "runtime"}
+	application := notificationsdk.ApplicationRef{TenantID: "tenant", ApplicationKey: "runtime"}
 	opened, err := NewFactory(Options{}).OpenModule(t.Context(), application, host)
 	if err != nil {
 		t.Fatal(err)

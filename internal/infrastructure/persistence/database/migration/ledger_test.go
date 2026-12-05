@@ -29,16 +29,16 @@ func TestApplicationBindingIgnoresSharedMigrationNamespaces(t *testing.T) {
 	if err := ledger.Complete(t.Context(), database, "shared/metadata", 1, "metadata-checksum", 1); err != nil {
 		t.Fatal(err)
 	}
-	if err := ledger.RecordDirty(t.Context(), database, "workspace/app", 1, "notification", "notification-checksum"); err != nil {
+	if err := ledger.RecordDirty(t.Context(), database, "tenant/app", 1, "notification", "notification-checksum"); err != nil {
 		t.Fatal(err)
 	}
-	if err := ledger.Complete(t.Context(), database, "workspace/app", 1, "notification-checksum", 1); err != nil {
+	if err := ledger.Complete(t.Context(), database, "tenant/app", 1, "notification-checksum", 1); err != nil {
 		t.Fatal(err)
 	}
-	if err := ledger.ValidateApplicationBinding(t.Context(), database, "workspace/app"); err != nil {
+	if err := ledger.ValidateApplicationBinding(t.Context(), database, "tenant/app"); err != nil {
 		t.Fatalf("shared namespace changed application binding: %v", err)
 	}
-	if err := ledger.ValidateApplicationBinding(t.Context(), database, "workspace/other"); err == nil || !strings.Contains(err.Error(), "already bound") {
+	if err := ledger.ValidateApplicationBinding(t.Context(), database, "tenant/other"); err == nil || !strings.Contains(err.Error(), "already bound") {
 		t.Fatalf("second application binding error=%v", err)
 	}
 }

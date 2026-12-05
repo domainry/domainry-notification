@@ -18,24 +18,24 @@ import (
 
 var _ delivery.PlanStore = (*Store)(nil)
 
-func (s *Store) GetPlan(ctx context.Context, workspaceID notification.WorkspaceID, planID string) (delivery.Plan, bool, error) {
-	if workspaceID == "" || strings.TrimSpace(planID) == "" {
+func (s *Store) GetPlan(ctx context.Context, tenantID notification.TenantID, planID string) (delivery.Plan, bool, error) {
+	if tenantID == "" || strings.TrimSpace(planID) == "" {
 		return delivery.Plan{}, false, fmt.Errorf("notification channel plan identity is required")
 	}
-	return s.planByID(s.workspaceScope.Context(ctx, workspaceID), workspaceID, strings.TrimSpace(planID))
+	return s.planByID(s.tenantScope.Context(ctx, tenantID), tenantID, strings.TrimSpace(planID))
 }
 
 func (s *Store) ListDuePlans(ctx context.Context, now string, limit int) ([]delivery.Plan, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 25
 	}
-	workspaces, err := s.queueScopes.Workspaces(ctx, s.Database, notification.WorkChannelPlan, workspaceScanLimit(limit))
+	tenants, err := s.queueScopes.Tenants(ctx, s.Database, notification.WorkChannelPlan, tenantScanLimit(limit))
 	if err != nil {
 		return nil, err
 	}
 	plans := []delivery.Plan{}
-	for _, workspaceID := range workspaces {
-		values, listErr := s.listDuePlansForWorkspace(s.workspaceScope.Context(ctx, workspaceID), workspaceID, strings.TrimSpace(now), limit)
+	for _, tenantID := range tenants {
+		values, listErr := s.listDuePlansForTenant(s.tenantScope.Context(ctx, tenantID), tenantID, strings.TrimSpace(now), limit)
 		if listErr != nil {
 			return nil, listErr
 		}
@@ -53,13 +53,13 @@ func (s *Store) ListDuePlans(ctx context.Context, now string, limit int) ([]deli
 	return plans, nil
 }
 
-func (s *Store) listDuePlansForWorkspace(ctx context.Context, workspaceID notification.WorkspaceID, now string, limit int) ([]delivery.Plan, error) {
+func (s *Store) listDuePlansForTenant(ctx context.Context, tenantID notification.TenantID, now string, limit int) ([]delivery.Plan, error) {
 	nowMillis := notification.TimestampMillis(now)
 	due := query.Or(
 		query.And(query.Equal("status", "queued"), query.Or(query.Equal("next_attempt_at", int64(0)), query.LessThanOrEqual("next_attempt_at", nowMillis))),
 		query.And(query.Equal("status", "processing"), query.LessThanOrEqual("lease_expires_at", nowMillis)),
 	)
-	queryValue, args, err := query.NewWorkspaceSelectBuilder(s.Renderer, notificationDeliveriesTable, workspaceID.String()).Columns(channelPlanColumns...).Where(due).OrderBy(query.Ascending("id")).Limit(limit).Build()
+	queryValue, args, err := query.NewTenantSelectBuilder(s.Renderer, notificationDeliveriesTable, tenantID.String()).Columns(channelPlanColumns...).Where(due).OrderBy(query.Ascending("id")).Limit(limit).Build()
 	if err != nil {
 		return nil, err
 	}
@@ -79,15 +79,15 @@ func (s *Store) listDuePlansForWorkspace(ctx context.Context, workspaceID notifi
 	return plans, rows.Err()
 }
 
-func (s *Store) ClaimPlan(ctx context.Context, workspaceID notification.WorkspaceID, planID, owner, now, expiresAt string) (delivery.Plan, bool, error) {
+func (s *Store) ClaimPlan(ctx context.Context, tenantID notification.TenantID, planID, owner, now, expiresAt string) (delivery.Plan, bool, error) {
 	planID, owner, now, expiresAt = strings.TrimSpace(planID), strings.TrimSpace(owner), strings.TrimSpace(now), strings.TrimSpace(expiresAt)
-	if workspaceID == "" || planID == "" || owner == "" || now == "" || expiresAt == "" {
+	if tenantID == "" || planID == "" || owner == "" || now == "" || expiresAt == "" {
 		return delivery.Plan{}, false, fmt.Errorf("notification channel plan claim identity and lease are required")
 	}
-	ctx = s.workspaceScope.Context(ctx, workspaceID)
+	ctx = s.tenantScope.Context(ctx, tenantID)
 	nowMillis, expiresAtMillis := notification.TimestampMillis(now), notification.TimestampMillis(expiresAt)
 	due := query.Or(query.And(query.Equal("status", "queued"), query.Or(query.Equal("next_attempt_at", int64(0)), query.LessThanOrEqual("next_attempt_at", nowMillis))), query.And(query.Equal("status", "processing"), query.LessThanOrEqual("lease_expires_at", nowMillis)))
-	queryValue, args, err := query.NewWorkspaceUpdateBuilder(s.Renderer, notificationDeliveriesTable, workspaceID.String()).Set("status", "processing").Set("lease_owner", owner).Set("lease_expires_at", expiresAtMillis).SetExpression("fencing_token", query.Add(query.Column("fencing_token"), query.Value(1))).Set("updated_at", nowMillis).Where(query.And(query.Equal("delivery_id", planID), due)).Build()
+	queryValue, args, err := query.NewTenantUpdateBuilder(s.Renderer, notificationDeliveriesTable, tenantID.String()).Set("status", "processing").Set("lease_owner", owner).Set("lease_expires_at", expiresAtMillis).SetExpression("fencing_token", query.Add(query.Column("fencing_token"), query.Value(1))).Set("updated_at", nowMillis).Where(query.And(query.Equal("delivery_id", planID), due)).Build()
 	if err != nil {
 		return delivery.Plan{}, false, err
 	}
@@ -99,12 +99,12 @@ func (s *Store) ClaimPlan(ctx context.Context, workspaceID notification.Workspac
 	if err != nil || count != 1 {
 		return delivery.Plan{}, false, err
 	}
-	return s.planByID(ctx, workspaceID, planID)
+	return s.planByID(ctx, tenantID, planID)
 }
 
 func (s *Store) IsActionTerminal(ctx context.Context, plan delivery.Plan) (bool, error) {
-	ctx = s.workspaceScope.Context(ctx, plan.WorkspaceID)
-	queryValue, args, err := query.NewWorkspaceSelectBuilder(s.Renderer, "_notification_inbox_items", plan.WorkspaceID.String()).Projections(query.Project(query.CountAll()), query.Project(query.Coalesce(query.Sum(query.CaseWhen(query.Or(query.Equal("action_state", "open"), query.Equal("alert_state", "firing")), 1).Else(0)), query.Value(0)))).Where(query.Equal("event_id", plan.EventID)).Build()
+	ctx = s.tenantScope.Context(ctx, plan.TenantID)
+	queryValue, args, err := query.NewTenantSelectBuilder(s.Renderer, "_notification_inbox_items", plan.TenantID.String()).Projections(query.Project(query.CountAll()), query.Project(query.Coalesce(query.Sum(query.CaseWhen(query.Or(query.Equal("action_state", "open"), query.Equal("alert_state", "firing")), 1).Else(0)), query.Value(0)))).Where(query.Equal("event_id", plan.EventID)).Build()
 	if err != nil {
 		return false, err
 	}
@@ -135,13 +135,13 @@ func (s *Store) CompletePlanBatch(ctx context.Context, plans []delivery.Plan, ou
 	if len(plans) == 0 {
 		return nil
 	}
-	workspaceID := plans[0].WorkspaceID
+	tenantID := plans[0].TenantID
 	for _, plan := range plans {
-		if workspaceID == "" || plan.WorkspaceID != workspaceID {
-			return fmt.Errorf("notification channel plan batch must belong to one workspace")
+		if tenantID == "" || plan.TenantID != tenantID {
+			return fmt.Errorf("notification channel plan batch must belong to one tenant")
 		}
 	}
-	ctx = s.workspaceScope.Context(ctx, workspaceID)
+	ctx = s.tenantScope.Context(ctx, tenantID)
 	tx, err := s.Database.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
 	if err != nil {
 		return err
@@ -156,11 +156,11 @@ func (s *Store) CompletePlanBatch(ctx context.Context, plans []delivery.Plan, ou
 }
 
 func (s *Store) transitionPlan(ctx context.Context, plan delivery.Plan, status string, attemptIncrement int, errorCode, outboxMessageID, nextAttemptAt, updatedAt string) error {
-	return s.transitionPlanWith(s.workspaceScope.Context(ctx, plan.WorkspaceID), s.Database, plan, status, attemptIncrement, errorCode, outboxMessageID, nextAttemptAt, updatedAt)
+	return s.transitionPlanWith(s.tenantScope.Context(ctx, plan.TenantID), s.Database, plan, status, attemptIncrement, errorCode, outboxMessageID, nextAttemptAt, updatedAt)
 }
 
 func (s *Store) transitionPlanFailure(ctx context.Context, plan delivery.Plan, status, errorCode, nextAttemptAt, updatedAt, disposition string, retryable int) error {
-	ctx = s.workspaceScope.Context(ctx, plan.WorkspaceID)
+	ctx = s.tenantScope.Context(ctx, plan.TenantID)
 	tx, err := s.Database.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
 	if err != nil {
 		return err
@@ -169,9 +169,9 @@ func (s *Store) transitionPlanFailure(ctx context.Context, plan delivery.Plan, s
 	if err := s.transitionPlanWith(ctx, tx, plan, status, 1, errorCode, "", nextAttemptAt, updatedAt); err != nil {
 		return err
 	}
-	columns := []string{"workspace_id", "attempt_kind", "event_id", "delivery_id", "event_type", "source", "source_event_id", "channel", "stage", "error_code", "attempt", "disposition", "retryable", "next_attempt_at", "fencing_token", "occurred_at"}
-	_, err = s.WorkspaceInsert(ctx, tx, plan.WorkspaceID.String(), "_notification_delivery_attempts", columns,
-		plan.WorkspaceID.String(), "channel", plan.EventID, plan.DeliveryID, "", "", "", plan.Channel, "channel_dispatch",
+	columns := []string{"tenant_id", "attempt_kind", "event_id", "delivery_id", "event_type", "source", "source_event_id", "channel", "stage", "error_code", "attempt", "disposition", "retryable", "next_attempt_at", "fencing_token", "occurred_at"}
+	_, err = s.TenantInsert(ctx, tx, plan.TenantID.String(), "_notification_delivery_attempts", columns,
+		plan.TenantID.String(), "channel", plan.EventID, plan.DeliveryID, "", "", "", plan.Channel, "channel_dispatch",
 		strings.TrimSpace(errorCode), plan.AttemptCount+1, disposition, retryable, notification.TimestampMillis(nextAttemptAt), plan.FencingToken, notification.TimestampMillis(updatedAt))
 	if err != nil {
 		return fmt.Errorf("record notification channel delivery attempt: %w", err)
@@ -184,7 +184,7 @@ func (s *Store) transitionPlanWith(ctx context.Context, executor sqlhost.Executo
 	if errorCode != "" && !failureCodePattern.MatchString(errorCode) {
 		return fmt.Errorf("notification channel plan error code is invalid")
 	}
-	queryValue, args, err := query.NewWorkspaceUpdateBuilder(s.Renderer, notificationDeliveriesTable, plan.WorkspaceID.String()).Set("status", status).SetExpression("attempt_count", query.Add(query.Column("attempt_count"), query.Value(attemptIncrement))).Set("next_attempt_at", notification.TimestampMillis(nextAttemptAt)).Set("last_error_code", errorCode).Set("outbox_message_id", outboxMessageID).Set("lease_owner", "").Set("lease_expires_at", int64(0)).Set("updated_at", notification.TimestampMillis(updatedAt)).Where(query.And(query.Equal("delivery_id", plan.DeliveryID), query.Equal("status", "processing"), query.Equal("lease_owner", plan.LeaseOwner), query.Equal("fencing_token", plan.FencingToken))).Build()
+	queryValue, args, err := query.NewTenantUpdateBuilder(s.Renderer, notificationDeliveriesTable, plan.TenantID.String()).Set("status", status).SetExpression("attempt_count", query.Add(query.Column("attempt_count"), query.Value(attemptIncrement))).Set("next_attempt_at", notification.TimestampMillis(nextAttemptAt)).Set("last_error_code", errorCode).Set("outbox_message_id", outboxMessageID).Set("lease_owner", "").Set("lease_expires_at", int64(0)).Set("updated_at", notification.TimestampMillis(updatedAt)).Where(query.And(query.Equal("delivery_id", plan.DeliveryID), query.Equal("status", "processing"), query.Equal("lease_owner", plan.LeaseOwner), query.Equal("fencing_token", plan.FencingToken))).Build()
 	if err != nil {
 		return err
 	}
@@ -202,8 +202,8 @@ func (s *Store) transitionPlanWith(ctx context.Context, executor sqlhost.Executo
 	return nil
 }
 
-func (s *Store) planByID(ctx context.Context, workspaceID notification.WorkspaceID, planID string) (delivery.Plan, bool, error) {
-	queryValue, args, err := query.NewWorkspaceSelectBuilder(s.Renderer, notificationDeliveriesTable, workspaceID.String()).Columns(channelPlanColumns...).Where(query.Equal("delivery_id", planID)).Build()
+func (s *Store) planByID(ctx context.Context, tenantID notification.TenantID, planID string) (delivery.Plan, bool, error) {
+	queryValue, args, err := query.NewTenantSelectBuilder(s.Renderer, notificationDeliveriesTable, tenantID.String()).Columns(channelPlanColumns...).Where(query.Equal("delivery_id", planID)).Build()
 	if err != nil {
 		return delivery.Plan{}, false, err
 	}
@@ -217,17 +217,17 @@ func (s *Store) planByID(ctx context.Context, workspaceID notification.Workspace
 func scanPlan(row scanner) (delivery.Plan, error) {
 	var plan delivery.Plan
 	var physicalID int64
-	var deliveryID, workspaceID, eventID, channel, status, raw, traceContext, lastErrorCode, outboxMessageID, leaseOwner string
+	var deliveryID, tenantID, eventID, channel, status, raw, traceContext, lastErrorCode, outboxMessageID, leaseOwner string
 	var nextAttemptAt, leaseExpiresAt, createdAt, updatedAt int64
 	var attemptCount int
 	var fencingToken int64
-	if err := row.Scan(&physicalID, &deliveryID, &workspaceID, &eventID, &channel, &status, &raw, &traceContext, &attemptCount, &nextAttemptAt, &lastErrorCode, &outboxMessageID, &leaseOwner, &leaseExpiresAt, &fencingToken, &createdAt, &updatedAt); err != nil {
+	if err := row.Scan(&physicalID, &deliveryID, &tenantID, &eventID, &channel, &status, &raw, &traceContext, &attemptCount, &nextAttemptAt, &lastErrorCode, &outboxMessageID, &leaseOwner, &leaseExpiresAt, &fencingToken, &createdAt, &updatedAt); err != nil {
 		return plan, err
 	}
 	if err := timejson.Unmarshal([]byte(raw), &plan); err != nil {
 		return plan, fmt.Errorf("decode notification channel plan: %w", err)
 	}
-	plan.ID, plan.DeliveryID, plan.WorkspaceID, plan.EventID, plan.Channel, plan.Status = physicalID, deliveryID, notification.WorkspaceID(workspaceID), eventID, channel, status
+	plan.ID, plan.DeliveryID, plan.TenantID, plan.EventID, plan.Channel, plan.Status = physicalID, deliveryID, notification.TenantID(tenantID), eventID, channel, status
 	plan.TraceContext = append([]byte(nil), traceContext...)
 	plan.AttemptCount, plan.NextAttemptAt, plan.LastErrorCode, plan.OutboxMessageID = attemptCount, notification.MillisTimestamp(nextAttemptAt), lastErrorCode, outboxMessageID
 	plan.LeaseOwner, plan.LeaseExpiresAt, plan.FencingToken = leaseOwner, notification.MillisTimestamp(leaseExpiresAt), fencingToken

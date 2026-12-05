@@ -24,7 +24,7 @@ func TestSQLPersistencePreparesAndReopensExactApplication(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	application := notificationsdk.ApplicationRef{WorkspaceID: "workspace-one", ApplicationKey: "app-one"}
+	application := notificationsdk.ApplicationRef{TenantID: "tenant-one", ApplicationKey: "app-one"}
 	first, err := persistence.PrepareApplication(t.Context(), application)
 	if err != nil {
 		t.Fatal(err)
@@ -42,11 +42,11 @@ func TestSQLPersistencePreparesAndReopensExactApplication(t *testing.T) {
 	}
 	var columns int
 	table := strings.Trim(first.Table("_notification_events"), `"`)
-	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info(?) WHERE name IN ('application_key', 'workspace_id')`, table).Scan(&columns); err != nil || columns != 2 {
+	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info(?) WHERE name IN ('application_key', 'tenant_id')`, table).Scan(&columns); err != nil || columns != 2 {
 		t.Fatalf("ownership columns=%d err=%v", columns, err)
 	}
-	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = 'tenant_id'`, table).Scan(&columns); err != nil || columns != 0 {
-		t.Fatalf("unexpected tenant column=%d err=%v", columns, err)
+	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = 'workspace_id'`, table).Scan(&columns); err != nil || columns != 0 {
+		t.Fatalf("unexpected workspace column=%d err=%v", columns, err)
 	}
 }
 
@@ -60,8 +60,8 @@ func TestSQLPersistenceRejectsASecondApplicationInStandaloneDatabase(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	left := notificationsdk.ApplicationRef{WorkspaceID: "workspace", ApplicationKey: "left"}
-	right := notificationsdk.ApplicationRef{WorkspaceID: "workspace", ApplicationKey: "right"}
+	left := notificationsdk.ApplicationRef{TenantID: "tenant", ApplicationKey: "left"}
+	right := notificationsdk.ApplicationRef{TenantID: "tenant", ApplicationKey: "right"}
 	leftDialect, err := persistence.PrepareApplication(t.Context(), left)
 	if err != nil {
 		t.Fatal(err)
@@ -88,7 +88,7 @@ func TestSQLPersistenceRejectsMigrationChecksumDrift(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	application := notificationsdk.ApplicationRef{WorkspaceID: "workspace", ApplicationKey: "application"}
+	application := notificationsdk.ApplicationRef{TenantID: "tenant", ApplicationKey: "application"}
 	if _, err := persistence.PrepareApplication(t.Context(), application); err != nil {
 		t.Fatal(err)
 	}
@@ -115,23 +115,23 @@ func TestSQLPersistenceKeepsFailedMigrationDirtyAcrossRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	broken := sqlstore.SchemaMigration{Version: 99, Name: "broken", Statements: []string{"CREATE TABLE"}}
-	if err := persistence.applyMigration(t.Context(), db, "workspace/app", broken); err == nil {
+	if err := persistence.applyMigration(t.Context(), db, "tenant/app", broken); err == nil {
 		t.Fatal("broken migration unexpectedly succeeded")
 	}
 	var dirty bool
-	if err := db.QueryRowContext(t.Context(), `SELECT dirty FROM _schema_migrations WHERE namespace=? AND version=?`, "workspace/app", 99).Scan(&dirty); err != nil || !dirty {
+	if err := db.QueryRowContext(t.Context(), `SELECT dirty FROM _schema_migrations WHERE namespace=? AND version=?`, "tenant/app", 99).Scan(&dirty); err != nil || !dirty {
 		t.Fatalf("dirty=%v err=%v", dirty, err)
 	}
 	repaired := sqlstore.SchemaMigration{Version: 99, Name: "broken", Statements: []string{"CREATE TABLE repaired_probe (id TEXT PRIMARY KEY)"}}
-	if err := persistence.applyMigration(t.Context(), db, "workspace/app", repaired); err == nil || !strings.Contains(err.Error(), "is dirty") {
+	if err := persistence.applyMigration(t.Context(), db, "tenant/app", repaired); err == nil || !strings.Contains(err.Error(), "is dirty") {
 		t.Fatalf("dirty restart error=%v", err)
 	}
 }
 
 func TestMigrationLockKeyIsDeterministicBoundedAndOpaque(t *testing.T) {
-	first := base.MigrationLockKey("tenant-secret/workspace-secret/application-secret")
-	second := base.MigrationLockKey("tenant-secret/workspace-secret/application-secret")
-	other := base.MigrationLockKey("tenant-secret/workspace-secret/other")
+	first := base.MigrationLockKey("tenant-secret/tenant-secret/application-secret")
+	second := base.MigrationLockKey("tenant-secret/tenant-secret/application-secret")
+	other := base.MigrationLockKey("tenant-secret/tenant-secret/other")
 	if first != second || first == other || len(first) > 64 || strings.Contains(first, "secret") {
 		t.Fatalf("lock keys first=%q second=%q other=%q", first, second, other)
 	}
@@ -152,7 +152,7 @@ func TestMigrationLocksUseOneDatabaseSession(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer db.Close()
-			key := base.MigrationLockKey("tenant/workspace/application")
+			key := base.MigrationLockKey("tenant/tenant/application")
 			var acquire *sqlmock.ExpectedQuery
 			if test.driver == sqlstore.MySQL {
 				acquire = mock.ExpectQuery(regexp.QuoteMeta(test.acquire)).WithArgs(key, 30)
@@ -170,7 +170,7 @@ func TestMigrationLocksUseOneDatabaseSession(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			release, err := locker.Acquire(t.Context(), connection, "tenant/workspace/application")
+			release, err := locker.Acquire(t.Context(), connection, "tenant/tenant/application")
 			if err != nil {
 				t.Fatal(err)
 			}

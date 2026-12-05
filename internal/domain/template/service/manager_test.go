@@ -172,13 +172,13 @@ func TestManagerDraftPublishDisableAndCatalogReconciliation(t *testing.T) {
 	if err != nil || published.Published == nil || published.Published.ContentHash == "" {
 		t.Fatalf("published=%+v err=%v", published, err)
 	}
-	if _, err := engine.Render(t.Context(), template.RenderRequest{WorkspaceID: "workspace-1", TemplateKey: draft.Key, Recipients: []notification.UserID{"user-1"}, Variables: map[string]any{"task": "task-1"}}); err != nil {
+	if _, err := engine.Render(t.Context(), template.RenderRequest{TenantID: "tenant-1", TemplateKey: draft.Key, Recipients: []notification.UserID{"user-1"}, Variables: map[string]any{"task": "task-1"}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := manager.Disable(t.Context(), draft.Key, published.UpdatedAt, "admin-2"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := engine.Render(t.Context(), template.RenderRequest{WorkspaceID: "workspace-1", TemplateKey: draft.Key}); notification.ErrorCode(err) != "backend.notification.template_not_found" {
+	if _, err := engine.Render(t.Context(), template.RenderRequest{TenantID: "tenant-1", TemplateKey: draft.Key}); notification.ErrorCode(err) != "backend.notification.template_not_found" {
 		t.Fatalf("err=%v", err)
 	}
 }

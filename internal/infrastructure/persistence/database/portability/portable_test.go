@@ -9,13 +9,13 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-func TestPortableMigrationFiltersWorkspaceImportsOwnershipAndReconciles(t *testing.T) {
+func TestPortableMigrationFiltersTenantImportsOwnershipAndReconciles(t *testing.T) {
 	source := openPortableDatabase(t, "source")
 	applyPortableMigrations(t, source, mustSchemaMigrations(t, ""))
-	insertPortableEvent(t, source, "workspace", "event-one", "source-one", "worker")
-	insertPortableEvent(t, source, "other-workspace", "event-other", "source-other", "")
+	insertPortableEvent(t, source, "tenant", "event-one", "source-one", "worker")
+	insertPortableEvent(t, source, "other-tenant", "event-other", "source-other", "")
 	sourceDialect, _ := ormdialect.ParseRenderer("sqlite", "", "")
-	scope := PortableScope{WorkspaceID: "workspace", ApplicationKey: "application"}
+	scope := PortableScope{TenantID: "tenant", ApplicationKey: "application"}
 	bundle, inventory, err := ExportPortable(t.Context(), source, sourceDialect, scope)
 	if err != nil {
 		t.Fatal(err)
@@ -26,7 +26,7 @@ func TestPortableMigrationFiltersWorkspaceImportsOwnershipAndReconciles(t *testi
 
 	target := openPortableDatabase(t, "target")
 	prefix := "application_"
-	migrations, err := ApplicationSchemaMigrations(SQLite, "", prefix, ApplicationScope{WorkspaceID: scope.WorkspaceID, ApplicationKey: scope.ApplicationKey})
+	migrations, err := ApplicationSchemaMigrations(SQLite, "", prefix, ApplicationScope{TenantID: scope.TenantID, ApplicationKey: scope.ApplicationKey})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,19 +43,19 @@ func TestPortableMigrationFiltersWorkspaceImportsOwnershipAndReconciles(t *testi
 	if err != nil || !repeated.AlreadyPresent || repeated.Fingerprint != receipt.Fingerprint {
 		t.Fatalf("repeated=%+v err=%v", repeated, err)
 	}
-	var applicationKey, workspaceID string
-	if err := target.QueryRow(`SELECT application_key, workspace_id FROM application__notification_events WHERE event_id = ?`, "event-one").Scan(&applicationKey, &workspaceID); err != nil {
+	var applicationKey, tenantID string
+	if err := target.QueryRow(`SELECT application_key, tenant_id FROM application__notification_events WHERE event_id = ?`, "event-one").Scan(&applicationKey, &tenantID); err != nil {
 		t.Fatal(err)
 	}
-	if applicationKey != scope.ApplicationKey || workspaceID != scope.WorkspaceID {
-		t.Fatalf("ownership=(%q,%q)", applicationKey, workspaceID)
+	if applicationKey != scope.ApplicationKey || tenantID != scope.TenantID {
+		t.Fatalf("ownership=(%q,%q)", applicationKey, tenantID)
 	}
 }
 
 func TestPortableMigrationRejectsTamperingAndNonEmptyTarget(t *testing.T) {
 	database := openPortableDatabase(t, "tamper")
 	applyPortableMigrations(t, database, mustSchemaMigrations(t, ""))
-	scope := PortableScope{WorkspaceID: "workspace", ApplicationKey: "application"}
+	scope := PortableScope{TenantID: "tenant", ApplicationKey: "application"}
 	dialect, _ := ormdialect.ParseRenderer("sqlite", "", "")
 	bundle, _, err := ExportPortable(t.Context(), database, dialect, scope)
 	if err != nil {
@@ -67,16 +67,16 @@ func TestPortableMigrationRejectsTamperingAndNonEmptyTarget(t *testing.T) {
 	}
 }
 
-func TestPortableMigrationReconcilesEachWorkspaceWithoutCrossContamination(t *testing.T) {
-	source := openPortableDatabase(t, "multi-workspace-source")
+func TestPortableMigrationReconcilesEachTenantWithoutCrossContamination(t *testing.T) {
+	source := openPortableDatabase(t, "multi-tenant-source")
 	applyPortableMigrations(t, source, mustSchemaMigrations(t, ""))
-	insertPortableEvent(t, source, "workspace-a", "event-a", "source-a", "")
-	insertPortableEvent(t, source, "workspace-b", "event-b", "source-b", "")
+	insertPortableEvent(t, source, "tenant-a", "event-a", "source-a", "")
+	insertPortableEvent(t, source, "tenant-b", "event-b", "source-b", "")
 	sourceDialect, _ := ormdialect.ParseRenderer("sqlite", "", "")
 
-	for _, workspaceID := range []string{"workspace-a", "workspace-b"} {
-		t.Run(workspaceID, func(t *testing.T) {
-			scope := PortableScope{WorkspaceID: workspaceID, ApplicationKey: "application"}
+	for _, tenantID := range []string{"tenant-a", "tenant-b"} {
+		t.Run(tenantID, func(t *testing.T) {
+			scope := PortableScope{TenantID: tenantID, ApplicationKey: "application"}
 			bundle, inventory, err := ExportPortable(t.Context(), source, sourceDialect, scope)
 			if err != nil {
 				t.Fatal(err)
@@ -84,7 +84,7 @@ func TestPortableMigrationReconcilesEachWorkspaceWithoutCrossContamination(t *te
 			if inventory.Rows != 1 || inventory.Tables["_notification_events"] != 1 {
 				t.Fatalf("source inventory=%+v", inventory)
 			}
-			target := openPortableDatabase(t, "multi-workspace-target-"+workspaceID)
+			target := openPortableDatabase(t, "multi-tenant-target-"+tenantID)
 			prefix := "application_"
 			migrations, err := ApplicationSchemaMigrations(SQLite, "", prefix, ApplicationScope(scope))
 			if err != nil {
@@ -99,19 +99,19 @@ func TestPortableMigrationReconcilesEachWorkspaceWithoutCrossContamination(t *te
 			if receipt.Rows != inventory.Rows || receipt.Fingerprint != inventory.Fingerprint {
 				t.Fatalf("receipt=%+v inventory=%+v", receipt, inventory)
 			}
-			var importedWorkspace, importedEvent string
-			if err := target.QueryRow(`SELECT workspace_id,event_id FROM application__notification_events`).Scan(&importedWorkspace, &importedEvent); err != nil {
+			var importedTenant, importedEvent string
+			if err := target.QueryRow(`SELECT tenant_id,event_id FROM application__notification_events`).Scan(&importedTenant, &importedEvent); err != nil {
 				t.Fatal(err)
 			}
-			if importedWorkspace != workspaceID || importedEvent != "event-"+workspaceID[len("workspace-"):] {
-				t.Fatalf("imported workspace=%q event=%q", importedWorkspace, importedEvent)
+			if importedTenant != tenantID || importedEvent != "event-"+tenantID[len("tenant-"):] {
+				t.Fatalf("imported tenant=%q event=%q", importedTenant, importedEvent)
 			}
 			var events int
 			if err := target.QueryRow(`SELECT COUNT(*) FROM application__notification_events`).Scan(&events); err != nil {
 				t.Fatal(err)
 			}
 			if events != 1 {
-				t.Fatalf("cross-workspace event count=%d", events)
+				t.Fatalf("cross-tenant event count=%d", events)
 			}
 		})
 	}
@@ -148,9 +148,9 @@ func applyPortableMigrations(t *testing.T, database *sql.DB, migrations []Schema
 	}
 }
 
-func insertPortableEvent(t *testing.T, database *sql.DB, workspaceID, id, sourceEventID, leaseOwner string) {
+func insertPortableEvent(t *testing.T, database *sql.DB, tenantID, id, sourceEventID, leaseOwner string) {
 	t.Helper()
-	if _, err := database.Exec(`INSERT INTO _notification_events (event_id, workspace_id, source, source_event_id, status, payload_json, lease_owner, occurred_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, workspaceID, "test", sourceEventID, "queued", `{}`, leaseOwner, int64(1), int64(1), int64(1)); err != nil {
+	if _, err := database.Exec(`INSERT INTO _notification_events (event_id, tenant_id, source, source_event_id, status, payload_json, lease_owner, occurred_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, tenantID, "test", sourceEventID, "queued", `{}`, leaseOwner, int64(1), int64(1), int64(1)); err != nil {
 		t.Fatal(err)
 	}
 }

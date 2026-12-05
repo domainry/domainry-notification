@@ -6,42 +6,42 @@ import (
 )
 
 type Item struct {
-	ID                  int64                    `json:"id"`
-	ItemID              string                   `json:"item_id"`
-	ItemKey             string                   `json:"-"`
-	WorkspaceID         notification.WorkspaceID `json:"workspace_id"`
-	RecipientUserID     notification.UserID      `json:"recipient_user_id"`
-	EventID             string                   `json:"event_id"`
-	EventType           string                   `json:"event_type"`
-	Source              string                   `json:"source"`
-	Category            string                   `json:"category"`
-	Severity            string                   `json:"severity"`
-	Title               string                   `json:"title"`
-	Body                string                   `json:"body"`
-	Facts               []template.Fact          `json:"facts,omitempty"`
-	Actions             []ActionRef              `json:"actions,omitempty"`
-	TemplateKey         string                   `json:"template_key,omitempty"`
-	TemplateVersion     int                      `json:"template_version,omitempty"`
-	TemplateLocale      string                   `json:"template_locale,omitempty"`
-	TemplateContentHash string                   `json:"template_content_hash,omitempty"`
-	SubjectType         string                   `json:"subject_type,omitempty"`
-	SubjectID           string                   `json:"subject_id,omitempty"`
-	SubjectVersion      string                   `json:"subject_version,omitempty"`
-	ActionState         ActionState              `json:"action_state"`
-	AlertState          AlertState               `json:"alert_state,omitempty"`
-	GroupKey            string                   `json:"group_key,omitempty"`
-	OccurrenceCount     int                      `json:"occurrence_count"`
-	FirstOccurredAt     string                   `json:"first_occurred_at"`
-	LastOccurredAt      string                   `json:"last_occurred_at"`
-	ReadAt              string                   `json:"read_at,omitempty"`
-	ArchivedAt          string                   `json:"archived_at,omitempty"`
-	ExpiresAt           string                   `json:"expires_at,omitempty"`
-	CreatedAt           string                   `json:"created_at"`
-	UpdatedAt           string                   `json:"updated_at"`
+	ID                  int64                 `json:"id"`
+	ItemID              string                `json:"item_id"`
+	ItemKey             string                `json:"-"`
+	TenantID            notification.TenantID `json:"tenant_id"`
+	RecipientUserID     notification.UserID   `json:"recipient_user_id"`
+	EventID             string                `json:"event_id"`
+	EventType           string                `json:"event_type"`
+	Source              string                `json:"source"`
+	Category            string                `json:"category"`
+	Severity            string                `json:"severity"`
+	Title               string                `json:"title"`
+	Body                string                `json:"body"`
+	Facts               []template.Fact       `json:"facts,omitempty"`
+	Actions             []ActionRef           `json:"actions,omitempty"`
+	TemplateKey         string                `json:"template_key,omitempty"`
+	TemplateVersion     int                   `json:"template_version,omitempty"`
+	TemplateLocale      string                `json:"template_locale,omitempty"`
+	TemplateContentHash string                `json:"template_content_hash,omitempty"`
+	SubjectType         string                `json:"subject_type,omitempty"`
+	SubjectID           string                `json:"subject_id,omitempty"`
+	SubjectVersion      string                `json:"subject_version,omitempty"`
+	ActionState         ActionState           `json:"action_state"`
+	AlertState          AlertState            `json:"alert_state,omitempty"`
+	GroupKey            string                `json:"group_key,omitempty"`
+	OccurrenceCount     int                   `json:"occurrence_count"`
+	FirstOccurredAt     string                `json:"first_occurred_at"`
+	LastOccurredAt      string                `json:"last_occurred_at"`
+	ReadAt              string                `json:"read_at,omitempty"`
+	ArchivedAt          string                `json:"archived_at,omitempty"`
+	ExpiresAt           string                `json:"expires_at,omitempty"`
+	CreatedAt           string                `json:"created_at"`
+	UpdatedAt           string                `json:"updated_at"`
 }
 
 type Query struct {
-	WorkspaceID      notification.WorkspaceID
+	TenantID         notification.TenantID
 	ViewerUserID     notification.UserID
 	RecipientUserID  notification.UserID
 	RecipientUserIDs []notification.UserID
@@ -83,16 +83,16 @@ type Facets struct {
 // Delegation grants read-only mailbox access. It never grants authority to
 // mutate the owner's mailbox or source business resource.
 type Delegation struct {
-	ID             int64                    `json:"id"`
-	DelegationID   string                   `json:"delegation_id"`
-	WorkspaceID    notification.WorkspaceID `json:"workspace_id"`
-	OwnerUserID    notification.UserID      `json:"owner_user_id"`
-	DelegateUserID notification.UserID      `json:"delegate_user_id"`
-	StartsAt       string                   `json:"starts_at,omitempty"`
-	EndsAt         string                   `json:"ends_at,omitempty"`
-	Enabled        bool                     `json:"enabled"`
-	CreatedAt      string                   `json:"created_at"`
-	UpdatedAt      string                   `json:"updated_at"`
+	ID             int64                 `json:"id"`
+	DelegationID   string                `json:"delegation_id"`
+	TenantID       notification.TenantID `json:"tenant_id"`
+	OwnerUserID    notification.UserID   `json:"owner_user_id"`
+	DelegateUserID notification.UserID   `json:"delegate_user_id"`
+	StartsAt       string                `json:"starts_at,omitempty"`
+	EndsAt         string                `json:"ends_at,omitempty"`
+	Enabled        bool                  `json:"enabled"`
+	CreatedAt      string                `json:"created_at"`
+	UpdatedAt      string                `json:"updated_at"`
 }
 
 type SavedView struct {
@@ -115,16 +115,16 @@ type SavedView struct {
 // AlertGroup is the durable lifecycle of a continuing alert for one recipient.
 // Inbox rows mirror this state for mailbox queries.
 type AlertGroup struct {
-	WorkspaceID     notification.WorkspaceID `json:"workspace_id"`
-	RecipientUserID notification.UserID      `json:"recipient_user_id"`
-	GroupKey        string                   `json:"group_key"`
-	State           AlertState               `json:"state"`
-	OccurrenceCount int                      `json:"occurrence_count"`
-	FirstOccurredAt string                   `json:"first_occurred_at"`
-	LastOccurredAt  string                   `json:"last_occurred_at"`
-	AcknowledgedAt  string                   `json:"acknowledged_at,omitempty"`
-	AcknowledgedBy  notification.UserID      `json:"acknowledged_by,omitempty"`
-	ResolvedAt      string                   `json:"resolved_at,omitempty"`
-	LastEventID     string                   `json:"last_event_id"`
-	UpdatedAt       string                   `json:"updated_at"`
+	TenantID        notification.TenantID `json:"tenant_id"`
+	RecipientUserID notification.UserID   `json:"recipient_user_id"`
+	GroupKey        string                `json:"group_key"`
+	State           AlertState            `json:"state"`
+	OccurrenceCount int                   `json:"occurrence_count"`
+	FirstOccurredAt string                `json:"first_occurred_at"`
+	LastOccurredAt  string                `json:"last_occurred_at"`
+	AcknowledgedAt  string                `json:"acknowledged_at,omitempty"`
+	AcknowledgedBy  notification.UserID   `json:"acknowledged_by,omitempty"`
+	ResolvedAt      string                `json:"resolved_at,omitempty"`
+	LastEventID     string                `json:"last_event_id"`
+	UpdatedAt       string                `json:"updated_at"`
 }

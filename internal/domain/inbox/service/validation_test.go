@@ -23,7 +23,7 @@ func inboxValidator(t *testing.T) *inbox.Validator {
 
 func validEvent() inbox.Event {
 	return inbox.Event{
-		EventID: "event-1", WorkspaceID: "workspace-1", Source: "workflow", SourceEventID: "task-1:opened",
+		EventID: "event-1", TenantID: "tenant-1", Source: "workflow", SourceEventID: "task-1:opened",
 		EventType: "workflow.task.opened", Category: "approval", Severity: "info",
 		RecipientUserIDs: []notification.UserID{" user-1 ", "user-1"}, ActionState: inbox.ActionOpen,
 		OccurredAt: time.Date(2026, 8, 24, 1, 2, 3, 0, time.FixedZone("offset", 8*60*60)).Format(time.RFC3339Nano),
@@ -46,11 +46,11 @@ func TestValidateEventNormalizesDurableState(t *testing.T) {
 
 func TestValidateQueryPreservesAudienceBoundaries(t *testing.T) {
 	validator := inboxValidator(t)
-	query, err := validator.ValidateQuery(inbox.Query{WorkspaceID: "workspace-1", ViewerUserID: "manager", Scope: inbox.ScopeTeam, ReportingUserIDs: []notification.UserID{"member"}})
+	query, err := validator.ValidateQuery(inbox.Query{TenantID: "tenant-1", ViewerUserID: "manager", Scope: inbox.ScopeTeam, ReportingUserIDs: []notification.UserID{"member"}})
 	if err != nil || len(query.RecipientUserIDs) != 1 || query.RecipientUserIDs[0] != "member" || query.Limit != 50 {
 		t.Fatalf("query=%+v err=%v", query, err)
 	}
-	_, err = validator.ValidateQuery(inbox.Query{WorkspaceID: "workspace-1", ViewerUserID: "manager", RecipientUserID: "outsider", Scope: inbox.ScopeTeam, ReportingUserIDs: []notification.UserID{"member"}})
+	_, err = validator.ValidateQuery(inbox.Query{TenantID: "tenant-1", ViewerUserID: "manager", RecipientUserID: "outsider", Scope: inbox.ScopeTeam, ReportingUserIDs: []notification.UserID{"member"}})
 	if notification.ErrorCode(err) != "backend.notification.inbox_team_scope_denied" {
 		t.Fatalf("error=%v", err)
 	}

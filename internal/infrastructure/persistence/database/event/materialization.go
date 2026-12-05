@@ -17,28 +17,28 @@ import (
 var _ inbox.EventStore = (*Store)(nil)
 
 var inboxItemColumns = []string{
-	"item_id", "item_key", "workspace_id", "recipient_user_id", "event_id", "event_type", "source", "category", "severity",
+	"item_id", "item_key", "tenant_id", "recipient_user_id", "event_id", "event_type", "source", "category", "severity",
 	"title", "body", "search_text", "payload_json", "subject_type", "subject_id", "action_state", "alert_state", "group_key",
 	"occurrence_count", "first_occurred_at", "last_occurred_at", "read_at", "archived_at", "expires_at", "created_at", "updated_at",
 }
 
 var alertGroupColumns = []string{
-	"workspace_id", "recipient_user_id", "group_key", "state", "occurrence_count", "first_occurred_at",
+	"tenant_id", "recipient_user_id", "group_key", "state", "occurrence_count", "first_occurred_at",
 	"last_occurred_at", "acknowledged_at", "acknowledged_by", "resolved_at", "last_event_id", "updated_at",
 }
 
 var deliveryColumns = []string{
-	"delivery_id", "workspace_id", "event_id", "channel", "status", "payload_json", "trace_context", "attempt_count", "next_attempt_at",
+	"delivery_id", "tenant_id", "event_id", "channel", "status", "payload_json", "trace_context", "attempt_count", "next_attempt_at",
 	"last_error_code", "outbox_message_id", "lease_owner", "lease_expires_at", "fencing_token", "created_at", "updated_at",
 }
 
 const notificationDeliveriesTable = "_notification_deliveries"
 
 func (s *Store) Materialize(ctx context.Context, event inbox.Event, items []inbox.Item) error {
-	if event.WorkspaceID == "" || event.EventID == "" || event.LeaseOwner == "" {
+	if event.TenantID == "" || event.EventID == "" || event.LeaseOwner == "" {
 		return fmt.Errorf("notification materialization requires a claimed event")
 	}
-	ctx = s.workspaceScope.Context(ctx, event.WorkspaceID)
+	ctx = s.tenantScope.Context(ctx, event.TenantID)
 	tx, err := s.Database.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
 	if err != nil {
 		return fmt.Errorf("begin notification materialization: %w", err)
@@ -53,7 +53,7 @@ func (s *Store) Materialize(ctx context.Context, event inbox.Event, items []inbo
 		}
 	}
 	if len(event.ChannelPlans) > 0 {
-		if err := s.queueScopes.Register(ctx, tx, notification.WorkChannelPlan, event.WorkspaceID, event.UpdatedAt); err != nil {
+		if err := s.queueScopes.Register(ctx, tx, notification.WorkChannelPlan, event.TenantID, event.UpdatedAt); err != nil {
 			return fmt.Errorf("register notification channel queue scope: %w", err)
 		}
 	}
@@ -62,7 +62,7 @@ func (s *Store) Materialize(ctx context.Context, event inbox.Event, items []inbo
 			return err
 		}
 	}
-	queryValue, args, err := query.NewWorkspaceUpdateBuilder(s.Renderer, "_notification_events", event.WorkspaceID.String()).Set("status", "materialized").Set("lease_owner", "").Set("lease_expires_at", int64(0)).Set("last_error_code", "").Set("updated_at", notification.TimestampMillis(event.UpdatedAt)).Where(query.And(query.Equal("event_id", event.EventID), query.Equal("status", "processing"), query.Equal("lease_owner", event.LeaseOwner), query.Equal("fencing_token", event.FencingToken))).Build()
+	queryValue, args, err := query.NewTenantUpdateBuilder(s.Renderer, "_notification_events", event.TenantID.String()).Set("status", "materialized").Set("lease_owner", "").Set("lease_expires_at", int64(0)).Set("last_error_code", "").Set("updated_at", notification.TimestampMillis(event.UpdatedAt)).Where(query.And(query.Equal("event_id", event.EventID), query.Equal("status", "processing"), query.Equal("lease_owner", event.LeaseOwner), query.Equal("fencing_token", event.FencingToken))).Build()
 	if err != nil {
 		return err
 	}
@@ -91,7 +91,7 @@ func (s *Store) transitionAlertGroup(ctx context.Context, tx *sql.Tx, event inbo
 	if event.AlertState == inbox.AlertFiring {
 		increment = 1
 	}
-	update, updateArgs, err := query.NewWorkspaceUpdateBuilder(s.Renderer, "_notification_alert_groups", event.WorkspaceID.String()).Set("state", string(event.AlertState)).SetExpression("occurrence_count", query.Add(query.Column("occurrence_count"), query.Value(increment))).Set("last_occurred_at", notification.TimestampMillis(event.OccurredAt)).Set("acknowledged_at", int64(0)).Set("acknowledged_by", "").Set("resolved_at", notification.TimestampMillis(resolvedAt)).Set("last_event_id", event.EventID).Set("updated_at", notification.TimestampMillis(event.UpdatedAt)).Where(query.And(query.Equal("recipient_user_id", item.RecipientUserID.String()), query.Equal("group_key", event.GroupKey), query.LessThanOrEqual("last_occurred_at", notification.TimestampMillis(event.OccurredAt)))).Build()
+	update, updateArgs, err := query.NewTenantUpdateBuilder(s.Renderer, "_notification_alert_groups", event.TenantID.String()).Set("state", string(event.AlertState)).SetExpression("occurrence_count", query.Add(query.Column("occurrence_count"), query.Value(increment))).Set("last_occurred_at", notification.TimestampMillis(event.OccurredAt)).Set("acknowledged_at", int64(0)).Set("acknowledged_by", "").Set("resolved_at", notification.TimestampMillis(resolvedAt)).Set("last_event_id", event.EventID).Set("updated_at", notification.TimestampMillis(event.UpdatedAt)).Where(query.And(query.Equal("recipient_user_id", item.RecipientUserID.String()), query.Equal("group_key", event.GroupKey), query.LessThanOrEqual("last_occurred_at", notification.TimestampMillis(event.OccurredAt)))).Build()
 	if err != nil {
 		return err
 	}
@@ -104,7 +104,7 @@ func (s *Store) transitionAlertGroup(ctx context.Context, tx *sql.Tx, event inbo
 		return err
 	}
 	var exists int
-	lookup, lookupArgs, err := query.NewWorkspaceSelectBuilder(s.Renderer, "_notification_alert_groups", event.WorkspaceID.String()).Projections(query.Project(query.CountAll())).Where(query.And(query.Equal("recipient_user_id", item.RecipientUserID.String()), query.Equal("group_key", event.GroupKey))).Build()
+	lookup, lookupArgs, err := query.NewTenantSelectBuilder(s.Renderer, "_notification_alert_groups", event.TenantID.String()).Projections(query.Project(query.CountAll())).Where(query.And(query.Equal("recipient_user_id", item.RecipientUserID.String()), query.Equal("group_key", event.GroupKey))).Build()
 	if err != nil {
 		return err
 	}
@@ -114,7 +114,7 @@ func (s *Store) transitionAlertGroup(ctx context.Context, tx *sql.Tx, event inbo
 	if exists == 1 {
 		return nil
 	}
-	_, err = s.WorkspaceInsert(ctx, tx, event.WorkspaceID.String(), "_notification_alert_groups", alertGroupColumns, event.WorkspaceID.String(), item.RecipientUserID.String(),
+	_, err = s.TenantInsert(ctx, tx, event.TenantID.String(), "_notification_alert_groups", alertGroupColumns, event.TenantID.String(), item.RecipientUserID.String(),
 		event.GroupKey, string(event.AlertState), increment, notification.TimestampMillis(event.OccurredAt), notification.TimestampMillis(event.OccurredAt), int64(0), "", notification.TimestampMillis(resolvedAt), event.EventID, notification.TimestampMillis(event.UpdatedAt))
 	if err != nil {
 		return fmt.Errorf("insert notification alert group: %w", err)
@@ -131,7 +131,7 @@ func (s *Store) upsertInboxItem(ctx context.Context, tx *sql.Tx, item inbox.Item
 	if item.AlertState == inbox.AlertResolved {
 		increment = 0
 	}
-	queryBuilder := query.NewWorkspaceUpdateBuilder(s.Renderer, "_notification_inbox_items", item.WorkspaceID.String()).
+	queryBuilder := query.NewTenantUpdateBuilder(s.Renderer, "_notification_inbox_items", item.TenantID.String()).
 		Set("event_id", item.EventID).Set("event_type", item.EventType).Set("source", item.Source).
 		Set("category", item.Category).Set("severity", item.Severity).Set("title", item.Title).
 		Set("body", item.Body).Set("search_text", inboxSearchText(item)).Set("payload_json", string(raw)).
@@ -151,7 +151,7 @@ func (s *Store) upsertInboxItem(ctx context.Context, tx *sql.Tx, item inbox.Item
 		return err
 	}
 	var exists int
-	lookup, lookupArgs, err := query.NewWorkspaceSelectBuilder(s.Renderer, "_notification_inbox_items", item.WorkspaceID.String()).Projections(query.Project(query.CountAll())).Where(query.Equal("item_key", item.ItemKey)).Build()
+	lookup, lookupArgs, err := query.NewTenantSelectBuilder(s.Renderer, "_notification_inbox_items", item.TenantID.String()).Projections(query.Project(query.CountAll())).Where(query.Equal("item_key", item.ItemKey)).Build()
 	if err != nil {
 		return err
 	}
@@ -165,17 +165,17 @@ func (s *Store) upsertInboxItem(ctx context.Context, tx *sql.Tx, item inbox.Item
 	if item.AlertState == inbox.AlertFiring && occurrences == 0 {
 		occurrences = 1
 	}
-	values := []any{item.ItemID, item.ItemKey, item.WorkspaceID.String(), item.RecipientUserID.String(), item.EventID, item.EventType, item.Source, item.Category, item.Severity,
+	values := []any{item.ItemID, item.ItemKey, item.TenantID.String(), item.RecipientUserID.String(), item.EventID, item.EventType, item.Source, item.Category, item.Severity,
 		item.Title, item.Body, inboxSearchText(item), string(raw), item.SubjectType, item.SubjectID, string(item.ActionState), string(item.AlertState), item.GroupKey,
 		occurrences, notification.TimestampMillis(item.FirstOccurredAt), notification.TimestampMillis(item.LastOccurredAt), notification.TimestampMillis(item.ReadAt), notification.TimestampMillis(item.ArchivedAt), notification.TimestampMillis(item.ExpiresAt), notification.TimestampMillis(item.CreatedAt), notification.TimestampMillis(item.UpdatedAt)}
-	if _, err := s.WorkspaceInsert(ctx, tx, item.WorkspaceID.String(), "_notification_inbox_items", inboxItemColumns, values...); err != nil {
+	if _, err := s.TenantInsert(ctx, tx, item.TenantID.String(), "_notification_inbox_items", inboxItemColumns, values...); err != nil {
 		return fmt.Errorf("insert notification inbox item: %w", err)
 	}
 	return nil
 }
 
 func (s *Store) insertChannelPlan(ctx context.Context, tx *sql.Tx, plan delivery.Plan) error {
-	lookup, lookupArgs, err := query.NewWorkspaceSelectBuilder(s.Renderer, notificationDeliveriesTable, plan.WorkspaceID.String()).
+	lookup, lookupArgs, err := query.NewTenantSelectBuilder(s.Renderer, notificationDeliveriesTable, plan.TenantID.String()).
 		Columns("payload_json").Where(query.Equal("delivery_id", plan.DeliveryID)).Build()
 	if err != nil {
 		return err
@@ -202,7 +202,7 @@ func (s *Store) insertChannelPlan(ctx context.Context, tx *sql.Tx, plan delivery
 		return err
 	}
 	plan.TraceContext = traceContext
-	_, err = s.WorkspaceInsert(ctx, tx, plan.WorkspaceID.String(), notificationDeliveriesTable, deliveryColumns, plan.DeliveryID, plan.WorkspaceID.String(), plan.EventID, plan.Channel,
+	_, err = s.TenantInsert(ctx, tx, plan.TenantID.String(), notificationDeliveriesTable, deliveryColumns, plan.DeliveryID, plan.TenantID.String(), plan.EventID, plan.Channel,
 		plan.Status, string(raw), string(plan.TraceContext), plan.AttemptCount, notification.TimestampMillis(plan.NextAttemptAt), plan.LastErrorCode, plan.OutboxMessageID, plan.LeaseOwner, notification.TimestampMillis(plan.LeaseExpiresAt),
 		plan.FencingToken, notification.TimestampMillis(plan.CreatedAt), notification.TimestampMillis(plan.UpdatedAt))
 	if err != nil {
@@ -212,7 +212,7 @@ func (s *Store) insertChannelPlan(ctx context.Context, tx *sql.Tx, plan delivery
 }
 
 func sameChannelPlanIdentity(left, right delivery.Plan) bool {
-	return left.DeliveryID == right.DeliveryID && left.WorkspaceID == right.WorkspaceID && left.EventID == right.EventID &&
+	return left.DeliveryID == right.DeliveryID && left.TenantID == right.TenantID && left.EventID == right.EventID &&
 		left.Channel == right.Channel && left.TemplateKey == right.TemplateKey && left.ConnectorKey == right.ConnectorKey &&
 		left.ConnectionKey == right.ConnectionKey && left.Operation == right.Operation && left.DedupeKey == right.DedupeKey &&
 		left.EscalationStep == right.EscalationStep

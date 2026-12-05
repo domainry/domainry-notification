@@ -11,7 +11,7 @@ import (
 // DispatchRequest is the immutable boundary between notification channel
 // planning and the host-owned Integration Outbox.
 type DispatchRequest struct {
-	WorkspaceID      notification.WorkspaceID
+	TenantID         notification.TenantID
 	PlanID           string
 	EventID          string
 	Channel          string

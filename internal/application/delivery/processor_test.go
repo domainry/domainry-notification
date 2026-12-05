@@ -23,9 +23,9 @@ type planStore struct {
 	outboxID  string
 }
 
-func (s *planStore) GetPlan(_ context.Context, workspace notification.WorkspaceID, id string) (delivery.Plan, bool, error) {
+func (s *planStore) GetPlan(_ context.Context, tenant notification.TenantID, id string) (delivery.Plan, bool, error) {
 	for _, plan := range s.plans {
-		if plan.WorkspaceID == workspace && plan.DeliveryID == id {
+		if plan.TenantID == tenant && plan.DeliveryID == id {
 			return plan, true, nil
 		}
 	}
@@ -34,8 +34,8 @@ func (s *planStore) GetPlan(_ context.Context, workspace notification.WorkspaceI
 func (s *planStore) ListDuePlans(context.Context, string, int) ([]delivery.Plan, error) {
 	return append([]delivery.Plan(nil), s.plans...), nil
 }
-func (s *planStore) ClaimPlan(_ context.Context, workspace notification.WorkspaceID, id, owner, _, expires string) (delivery.Plan, bool, error) {
-	plan, found, err := s.GetPlan(context.Background(), workspace, id)
+func (s *planStore) ClaimPlan(_ context.Context, tenant notification.TenantID, id, owner, _, expires string) (delivery.Plan, bool, error) {
+	plan, found, err := s.GetPlan(context.Background(), tenant, id)
 	if found {
 		plan.Status, plan.LeaseOwner, plan.LeaseExpiresAt, plan.FencingToken = "processing", owner, expires, plan.FencingToken+1
 	}
@@ -122,7 +122,7 @@ func TestProcessorRendersDispatchesAndCompletesImmediatePlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	done, err := processor.Process(t.Context(), plan.WorkspaceID, plan.DeliveryID)
+	done, err := processor.Process(t.Context(), plan.TenantID, plan.DeliveryID)
 	if err != nil || !done || len(plans.completed) != 1 || plans.outboxID != "outbox-1" {
 		t.Fatalf("done=%v completed=%+v err=%v", done, plans.completed, err)
 	}
@@ -139,7 +139,7 @@ func TestProcessorRetriesDispatchFailureAndCancelsTerminalAction(t *testing.T) {
 	failedPlan := immediatePlan("plan-failed")
 	plans := &planStore{plans: []delivery.Plan{failedPlan}}
 	processor, _ := delivery.NewProcessor(delivery.ProcessorDependencies{Plans: plans, Renderer: &renderer{err: errors.New("render failed")}, Dispatcher: &dispatcher{}, Policy: allowPolicy{}, Clock: clock{now: time.Now()}, WorkerID: "worker-1"})
-	if done, err := processor.Process(t.Context(), failedPlan.WorkspaceID, failedPlan.DeliveryID); err != nil || done || len(plans.retried) != 1 {
+	if done, err := processor.Process(t.Context(), failedPlan.TenantID, failedPlan.DeliveryID); err != nil || done || len(plans.retried) != 1 {
 		t.Fatalf("done=%v retried=%+v err=%v", done, plans.retried, err)
 	}
 	entries := observed.FilterMessage("notification_delivery_retry_scheduled").All()
@@ -150,7 +150,7 @@ func TestProcessorRetriesDispatchFailureAndCancelsTerminalAction(t *testing.T) {
 	terminal.CancelWhenActionTerminal = true
 	plans = &planStore{plans: []delivery.Plan{terminal}, terminal: true}
 	processor, _ = delivery.NewProcessor(delivery.ProcessorDependencies{Plans: plans, Renderer: &renderer{}, Dispatcher: &dispatcher{}, Policy: allowPolicy{}, Clock: clock{now: time.Now()}, WorkerID: "worker-1"})
-	if done, err := processor.Process(t.Context(), terminal.WorkspaceID, terminal.DeliveryID); err != nil || done || len(plans.cancelled) != 1 {
+	if done, err := processor.Process(t.Context(), terminal.TenantID, terminal.DeliveryID); err != nil || done || len(plans.cancelled) != 1 {
 		t.Fatalf("done=%v cancelled=%+v err=%v", done, plans.cancelled, err)
 	}
 }
@@ -161,7 +161,7 @@ func TestProcessorCancelsNativePushPlanWhenRecipientHasNoPlatformTarget(t *testi
 	plans := &planStore{plans: []delivery.Plan{plan}}
 	missing := notification.NewError(notification.ErrorInvalid, "backend.notification.recipient_push_target_missing", nil, nil)
 	processor, _ := delivery.NewProcessor(delivery.ProcessorDependencies{Plans: plans, Renderer: &renderer{err: missing}, Dispatcher: &dispatcher{}, Policy: allowPolicy{}, Clock: clock{now: time.Now()}, WorkerID: "worker-1"})
-	done, err := processor.Process(t.Context(), plan.WorkspaceID, plan.DeliveryID)
+	done, err := processor.Process(t.Context(), plan.TenantID, plan.DeliveryID)
 	if err != nil || !done || len(plans.cancelled) != 1 || len(plans.retried) != 0 {
 		t.Fatalf("done=%v cancelled=%+v retried=%+v err=%v", done, plans.cancelled, plans.retried, err)
 	}
@@ -180,7 +180,7 @@ func TestProcessorLogsDeadLetterAfterDurableTransition(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if done, err := processor.Process(t.Context(), plan.WorkspaceID, plan.DeliveryID); err != nil || done || len(plans.failed) != 1 {
+	if done, err := processor.Process(t.Context(), plan.TenantID, plan.DeliveryID); err != nil || done || len(plans.failed) != 1 {
 		t.Fatalf("done=%v failed=%+v err=%v", done, plans.failed, err)
 	}
 	entries := observed.FilterMessage("notification_delivery_dead_lettered").All()
@@ -229,7 +229,7 @@ func TestProcessorEvaluatesPolicyAndSnapshotsFallbacksBeforeDispatch(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if done, err := processor.Process(t.Context(), plan.WorkspaceID, plan.DeliveryID); err != nil || !done {
+	if done, err := processor.Process(t.Context(), plan.TenantID, plan.DeliveryID); err != nil || !done {
 		t.Fatalf("done=%v err=%v", done, err)
 	}
 	if dispatch.request.Decision.DeliverAfter != decision.DeliverAfter || len(dispatch.request.Fallbacks) != 2 {
@@ -251,7 +251,7 @@ func (d *countingDispatcher) Dispatch(_ context.Context, request delivery.Dispat
 }
 
 func immediatePlan(id string) delivery.Plan {
-	return delivery.Plan{DeliveryID: id, WorkspaceID: "workspace-1", EventID: "event-" + id, Channel: "email", TemplateKey: "workflow.failed",
+	return delivery.Plan{DeliveryID: id, TenantID: "tenant-1", EventID: "event-" + id, Channel: "email", TemplateKey: "workflow.failed",
 		ConnectorKey: "email", ConnectionKey: "primary", Operation: "send_email", RecipientUserIDs: []notification.UserID{"user-1"},
 		Variables: map[string]any{"name": "Ada"}, Status: "queued", CreatedAt: "2026-08-24T00:00:00.000000000Z", UpdatedAt: "2026-08-24T00:00:00.000000000Z"}
 }

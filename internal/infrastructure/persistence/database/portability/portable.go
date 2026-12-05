@@ -21,7 +21,7 @@ import (
 const PortableFormatV1 = "domainry-notification-portable-v1"
 
 type PortableScope struct {
-	WorkspaceID    string `json:"workspace_id"`
+	TenantID       string `json:"tenant_id"`
 	ApplicationKey string `json:"application_key"`
 }
 
@@ -82,7 +82,7 @@ func (s *Store) ImportPortable(ctx context.Context, scope PortableScope, bundle 
 }
 
 func ExportPortable(ctx context.Context, database sqlhost.Queryer, dialect modulehost.Dialect, scope PortableScope) (PortableBundle, PortableInventory, error) {
-	if database == nil || dialect == nil || strings.TrimSpace(scope.WorkspaceID) == "" || strings.TrimSpace(scope.ApplicationKey) == "" {
+	if database == nil || dialect == nil || strings.TrimSpace(scope.TenantID) == "" || strings.TrimSpace(scope.ApplicationKey) == "" {
 		return PortableBundle{}, PortableInventory{}, fmt.Errorf("notification portable export dependencies and scope are required")
 	}
 	ownership := ownershipByTable()
@@ -95,8 +95,8 @@ func ExportPortable(ctx context.Context, database sqlhost.Queryer, dialect modul
 			columns[index] = column.Name
 		}
 		selectBuilder := query.NewSelectBuilder(dialect, definition.Name).Columns(columns...)
-		if ownership[definition.Name] == schemaownership.ScopeWorkspace {
-			selectBuilder = query.NewWorkspaceSelectBuilder(dialect, definition.Name, scope.WorkspaceID).Columns(columns...)
+		if ownership[definition.Name] == schemaownership.ScopeTenant {
+			selectBuilder = query.NewTenantSelectBuilder(dialect, definition.Name, scope.TenantID).Columns(columns...)
 		}
 		statement, args, err := selectBuilder.Build()
 		if err != nil {
@@ -194,14 +194,14 @@ func ImportPortable(ctx context.Context, database sqlhost.Database, dialect modu
 			}
 			columns := append([]string(nil), table.Columns...)
 			insertBuilder := query.NewInsertBuilder(dialect, table.Name)
-			if ownershipByTable()[table.Name] == schemaownership.ScopeWorkspace {
-				workspaceIndex := slices.Index(columns, query.WorkspaceIDColumn)
-				if workspaceIndex < 0 || strings.TrimSpace(fmt.Sprint(values[workspaceIndex])) != target.WorkspaceID {
-					return PortableImportReceipt{}, fmt.Errorf("notification portable table %s contains an invalid workspace row", table.Name)
+			if ownershipByTable()[table.Name] == schemaownership.ScopeTenant {
+				tenantIndex := slices.Index(columns, query.TenantIDColumn)
+				if tenantIndex < 0 || strings.TrimSpace(fmt.Sprint(values[tenantIndex])) != target.TenantID {
+					return PortableImportReceipt{}, fmt.Errorf("notification portable table %s contains an invalid tenant row", table.Name)
 				}
-				columns = slices.Delete(columns, workspaceIndex, workspaceIndex+1)
-				values = slices.Delete(values, workspaceIndex, workspaceIndex+1)
-				insertBuilder = query.NewWorkspaceInsertBuilder(dialect, table.Name, target.WorkspaceID)
+				columns = slices.Delete(columns, tenantIndex, tenantIndex+1)
+				values = slices.Delete(values, tenantIndex, tenantIndex+1)
+				insertBuilder = query.NewTenantInsertBuilder(dialect, table.Name, target.TenantID)
 			}
 			statement, args, buildErr := insertBuilder.Columns(columns...).Values(values...).Build()
 			if buildErr != nil {
@@ -232,10 +232,10 @@ func ImportPortable(ctx context.Context, database sqlhost.Database, dialect modu
 }
 
 func ValidatePortable(bundle PortableBundle, target PortableScope) error {
-	if bundle.FormatVersion != PortableFormatV1 || strings.TrimSpace(bundle.Source.WorkspaceID) == "" || strings.TrimSpace(bundle.Source.ApplicationKey) == "" {
+	if bundle.FormatVersion != PortableFormatV1 || strings.TrimSpace(bundle.Source.TenantID) == "" || strings.TrimSpace(bundle.Source.ApplicationKey) == "" {
 		return fmt.Errorf("notification portable bundle format or source scope is invalid")
 	}
-	if bundle.Source.WorkspaceID != target.WorkspaceID || bundle.Source.ApplicationKey != target.ApplicationKey {
+	if bundle.Source.TenantID != target.TenantID || bundle.Source.ApplicationKey != target.ApplicationKey {
 		return fmt.Errorf("notification portable bundle target scope mismatch")
 	}
 	definitions := storeschema.PortableTables()
@@ -256,11 +256,11 @@ func ValidatePortable(bundle PortableBundle, target PortableScope) error {
 			if len(row) != len(table.Columns) {
 				return fmt.Errorf("notification portable table %s row width mismatch", table.Name)
 			}
-			if ownershipByTable()[table.Name] == schemaownership.ScopeWorkspace {
-				workspaceIndex := slices.Index(table.Columns, "workspace_id")
-				var workspaceID string
-				if workspaceIndex < 0 || json.Unmarshal(row[workspaceIndex], &workspaceID) != nil || workspaceID != target.WorkspaceID {
-					return fmt.Errorf("notification portable table %s contains a foreign workspace row", table.Name)
+			if ownershipByTable()[table.Name] == schemaownership.ScopeTenant {
+				tenantIndex := slices.Index(table.Columns, "tenant_id")
+				var tenantID string
+				if tenantIndex < 0 || json.Unmarshal(row[tenantIndex], &tenantID) != nil || tenantID != target.TenantID {
+					return fmt.Errorf("notification portable table %s contains a foreign tenant row", table.Name)
 				}
 			}
 		}
@@ -311,11 +311,11 @@ func decodePortableCell(raw json.RawMessage, kind storeschema.PortableColumnKind
 	}
 }
 
-func ownershipByTable() map[string]schemaownership.WorkspaceScope {
+func ownershipByTable() map[string]schemaownership.TenantScope {
 	ownership := storeschema.SchemaOwnership()
-	result := make(map[string]schemaownership.WorkspaceScope, len(ownership))
+	result := make(map[string]schemaownership.TenantScope, len(ownership))
 	for _, table := range ownership {
-		result[table.Name] = table.WorkspaceScope
+		result[table.Name] = table.TenantScope
 	}
 	return result
 }

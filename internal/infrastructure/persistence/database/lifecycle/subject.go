@@ -17,8 +17,8 @@ import (
 	"github.com/domainry/domainry-orm/query"
 )
 
-func (s *Store) PreviewSubject(ctx context.Context, workspaceID, subjectID string) (json.RawMessage, error) {
-	if s == nil || s.Database == nil || strings.TrimSpace(workspaceID) == "" || strings.TrimSpace(subjectID) == "" {
+func (s *Store) PreviewSubject(ctx context.Context, tenantID, subjectID string) (json.RawMessage, error) {
+	if s == nil || s.Database == nil || strings.TrimSpace(tenantID) == "" || strings.TrimSpace(subjectID) == "" {
 		return nil, fmt.Errorf("notification subject scope is required")
 	}
 	counts := map[string]int64{}
@@ -26,7 +26,7 @@ func (s *Store) PreviewSubject(ctx context.Context, workspaceID, subjectID strin
 		"inbox_items":           {"_notification_inbox_items", "recipient_user_id"},
 		"delivery_reservations": {"_notification_delivery_reservations", "recipient_key"},
 	} {
-		queryValue, args, err := query.NewWorkspaceSelectBuilder(s.Renderer, tableColumn[0], workspaceID).Projections(query.Project(query.CountAll())).Where(query.Equal(tableColumn[1], subjectID)).Build()
+		queryValue, args, err := query.NewTenantSelectBuilder(s.Renderer, tableColumn[0], tenantID).Projections(query.Project(query.CountAll())).Where(query.Equal(tableColumn[1], subjectID)).Build()
 		if err != nil {
 			return nil, err
 		}
@@ -37,7 +37,7 @@ func (s *Store) PreviewSubject(ctx context.Context, workspaceID, subjectID strin
 		counts[key] = count
 	}
 	for key, kind := range map[string]string{"preferences": "delivery_preference", "saved_views": "saved_view"} {
-		queryValue, args, err := query.NewWorkspaceSelectBuilder(s.Renderer, "_notification_user_settings", workspaceID).Projections(query.Project(query.CountAll())).Where(query.And(query.Equal("recipient_user_id", subjectID), query.Equal("setting_kind", kind))).Build()
+		queryValue, args, err := query.NewTenantSelectBuilder(s.Renderer, "_notification_user_settings", tenantID).Projections(query.Project(query.CountAll())).Where(query.And(query.Equal("recipient_user_id", subjectID), query.Equal("setting_kind", kind))).Build()
 		if err != nil {
 			return nil, err
 		}
@@ -47,7 +47,7 @@ func (s *Store) PreviewSubject(ctx context.Context, workspaceID, subjectID strin
 		}
 		counts[key] = count
 	}
-	queryValue, args, err := query.NewWorkspaceSelectBuilder(s.Renderer, "_notification_inbox_delegations", workspaceID).Projections(query.Project(query.CountAll())).Where(query.Or(query.Equal("owner_user_id", subjectID), query.Equal("delegate_user_id", subjectID))).Build()
+	queryValue, args, err := query.NewTenantSelectBuilder(s.Renderer, "_notification_inbox_delegations", tenantID).Projections(query.Project(query.CountAll())).Where(query.Or(query.Equal("owner_user_id", subjectID), query.Equal("delegate_user_id", subjectID))).Build()
 	if err != nil {
 		return nil, err
 	}
@@ -59,12 +59,12 @@ func (s *Store) PreviewSubject(ctx context.Context, workspaceID, subjectID strin
 	return json.Marshal(counts)
 }
 
-func (s *Store) ExportSubject(ctx context.Context, workspaceID, subjectID string) (json.RawMessage, error) {
-	if s == nil || s.Database == nil || strings.TrimSpace(workspaceID) == "" || strings.TrimSpace(subjectID) == "" {
+func (s *Store) ExportSubject(ctx context.Context, tenantID, subjectID string) (json.RawMessage, error) {
+	if s == nil || s.Database == nil || strings.TrimSpace(tenantID) == "" || strings.TrimSpace(subjectID) == "" {
 		return nil, fmt.Errorf("notification subject scope is required")
 	}
 	columns := []string{"id", "item_id", "event_type", "source", "category", "severity", "title", "body", "action_state", "alert_state", "first_occurred_at", "last_occurred_at", "read_at", "archived_at"}
-	queryValue, args, err := query.NewWorkspaceSelectBuilder(s.Renderer, "_notification_inbox_items", workspaceID).Columns(columns...).Where(query.Equal("recipient_user_id", subjectID)).OrderBy(query.Ascending("created_at")).Build()
+	queryValue, args, err := query.NewTenantSelectBuilder(s.Renderer, "_notification_inbox_items", tenantID).Columns(columns...).Where(query.Equal("recipient_user_id", subjectID)).OrderBy(query.Ascending("created_at")).Build()
 	if err != nil {
 		return nil, err
 	}
@@ -107,8 +107,8 @@ func (s *Store) ExportSubject(ctx context.Context, workspaceID, subjectID string
 	return json.Marshal(map[string]any{"inbox_items": items})
 }
 
-func (s *Store) EraseSubject(ctx context.Context, workspaceID, subjectID string, holds json.RawMessage) (json.RawMessage, error) {
-	if s == nil || s.Database == nil || strings.TrimSpace(workspaceID) == "" || strings.TrimSpace(subjectID) == "" {
+func (s *Store) EraseSubject(ctx context.Context, tenantID, subjectID string, holds json.RawMessage) (json.RawMessage, error) {
+	if s == nil || s.Database == nil || strings.TrimSpace(tenantID) == "" || strings.TrimSpace(subjectID) == "" {
 		return nil, fmt.Errorf("notification subject scope is required")
 	}
 	var activeHolds []json.RawMessage
@@ -125,12 +125,12 @@ func (s *Store) EraseSubject(ctx context.Context, workspaceID, subjectID string,
 		return nil, err
 	}
 	defer tx.Rollback()
-	anonymous := anonymousSubject(workspaceID, subjectID)
+	anonymous := anonymousSubject(tenantID, subjectID)
 	changed := map[string]int64{}
-	if changed["inbox_items"], err = s.anonymizeInboxItems(ctx, tx, workspaceID, subjectID, anonymous); err != nil {
+	if changed["inbox_items"], err = s.anonymizeInboxItems(ctx, tx, tenantID, subjectID, anonymous); err != nil {
 		return nil, err
 	}
-	if changed["events"], err = s.rewritePayloads(ctx, tx, "_notification_events", workspaceID, func(raw []byte) ([]byte, bool, error) {
+	if changed["events"], err = s.rewritePayloads(ctx, tx, "_notification_events", tenantID, func(raw []byte) ([]byte, bool, error) {
 		var event inbox.Event
 		if err := timejson.Unmarshal(raw, &event); err != nil {
 			return nil, false, err
@@ -149,7 +149,7 @@ func (s *Store) EraseSubject(ctx context.Context, workspaceID, subjectID string,
 	}); err != nil {
 		return nil, err
 	}
-	if changed["deliveries"], err = s.rewritePayloads(ctx, tx, "_notification_deliveries", workspaceID, func(raw []byte) ([]byte, bool, error) {
+	if changed["deliveries"], err = s.rewritePayloads(ctx, tx, "_notification_deliveries", tenantID, func(raw []byte) ([]byte, bool, error) {
 		var plan delivery.Plan
 		if err := timejson.Unmarshal(raw, &plan); err != nil {
 			return nil, false, err
@@ -164,7 +164,7 @@ func (s *Store) EraseSubject(ctx context.Context, workspaceID, subjectID string,
 		return nil, err
 	}
 	for _, update := range []struct{ key, table, column string }{{"alert_groups", "_notification_alert_groups", "recipient_user_id"}, {"delivery_reservations", "_notification_delivery_reservations", "recipient_key"}} {
-		queryValue, args, buildErr := query.NewWorkspaceUpdateBuilder(s.Renderer, update.table, workspaceID).Set(update.column, anonymous).Where(query.Equal(update.column, subjectID)).Build()
+		queryValue, args, buildErr := query.NewTenantUpdateBuilder(s.Renderer, update.table, tenantID).Set(update.column, anonymous).Where(query.Equal(update.column, subjectID)).Build()
 		if buildErr != nil {
 			return nil, buildErr
 		}
@@ -174,7 +174,7 @@ func (s *Store) EraseSubject(ctx context.Context, workspaceID, subjectID string,
 		}
 		changed[update.key], _ = result.RowsAffected()
 	}
-	queryValue, args, err := query.NewWorkspaceUpdateBuilder(s.Renderer, "_notification_alert_groups", workspaceID).Set("acknowledged_by", anonymous).Where(query.Equal("acknowledged_by", subjectID)).Build()
+	queryValue, args, err := query.NewTenantUpdateBuilder(s.Renderer, "_notification_alert_groups", tenantID).Set("acknowledged_by", anonymous).Where(query.Equal("acknowledged_by", subjectID)).Build()
 	if err != nil {
 		return nil, err
 	}
@@ -185,7 +185,7 @@ func (s *Store) EraseSubject(ctx context.Context, workspaceID, subjectID string,
 	changed["alert_acknowledgements"], _ = result.RowsAffected()
 	for key, kind := range map[string]string{"preferences": "delivery_preference", "saved_views": "saved_view"} {
 		predicate := query.And(query.Equal("recipient_user_id", subjectID), query.Equal("setting_kind", kind))
-		statement, deleteArgs, buildErr := query.NewWorkspaceDeleteBuilder(s.Renderer, "_notification_user_settings", workspaceID).Where(predicate).Build()
+		statement, deleteArgs, buildErr := query.NewTenantDeleteBuilder(s.Renderer, "_notification_user_settings", tenantID).Where(predicate).Build()
 		if buildErr != nil {
 			return nil, buildErr
 		}
@@ -196,7 +196,7 @@ func (s *Store) EraseSubject(ctx context.Context, workspaceID, subjectID string,
 		changed[key], _ = result.RowsAffected()
 	}
 	delegationPredicate := query.Or(query.Equal("owner_user_id", subjectID), query.Equal("delegate_user_id", subjectID))
-	statement, deleteArgs, err := query.NewWorkspaceDeleteBuilder(s.Renderer, "_notification_inbox_delegations", workspaceID).Where(delegationPredicate).Build()
+	statement, deleteArgs, err := query.NewTenantDeleteBuilder(s.Renderer, "_notification_inbox_delegations", tenantID).Where(delegationPredicate).Build()
 	if err != nil {
 		return nil, err
 	}
@@ -211,8 +211,8 @@ func (s *Store) EraseSubject(ctx context.Context, workspaceID, subjectID string,
 	return json.Marshal(map[string]any{"anonymous_subject": anonymous, "changed": changed, "content_redacted": true, "at": time.Now().UTC().UnixMilli()})
 }
 
-func (s *Store) anonymizeInboxItems(ctx context.Context, tx *sql.Tx, workspaceID, subjectID, anonymous string) (int64, error) {
-	queryValue, args, err := query.NewWorkspaceSelectBuilder(s.Renderer, "_notification_inbox_items", workspaceID).Columns("item_id", "payload_json").Where(query.Equal("recipient_user_id", subjectID)).Build()
+func (s *Store) anonymizeInboxItems(ctx context.Context, tx *sql.Tx, tenantID, subjectID, anonymous string) (int64, error) {
+	queryValue, args, err := query.NewTenantSelectBuilder(s.Renderer, "_notification_inbox_items", tenantID).Columns("item_id", "payload_json").Where(query.Equal("recipient_user_id", subjectID)).Build()
 	if err != nil {
 		return 0, err
 	}
@@ -240,7 +240,7 @@ func (s *Store) anonymizeInboxItems(ctx context.Context, tx *sql.Tx, workspaceID
 		item.RecipientUserID, item.Title, item.Body, item.Facts, item.Actions = notification.UserID(anonymous), "[erased]", "[erased]", nil, nil
 		item.SubjectID, item.SubjectVersion, item.TemplateContentHash = "", "", ""
 		raw, _ := json.Marshal(item)
-		statement, updateArgs, err := query.NewWorkspaceUpdateBuilder(s.Renderer, "_notification_inbox_items", workspaceID).Set("recipient_user_id", anonymous).Set("title", "[erased]").Set("body", "[erased]").Set("search_text", "").Set("payload_json", string(raw)).Set("subject_id", "").Where(query.Equal("item_id", value[0])).Build()
+		statement, updateArgs, err := query.NewTenantUpdateBuilder(s.Renderer, "_notification_inbox_items", tenantID).Set("recipient_user_id", anonymous).Set("title", "[erased]").Set("body", "[erased]").Set("search_text", "").Set("payload_json", string(raw)).Set("subject_id", "").Where(query.Equal("item_id", value[0])).Build()
 		if err != nil {
 			return 0, err
 		}
@@ -251,12 +251,12 @@ func (s *Store) anonymizeInboxItems(ctx context.Context, tx *sql.Tx, workspaceID
 	return int64(len(values)), nil
 }
 
-func (s *Store) rewritePayloads(ctx context.Context, tx *sql.Tx, table, workspaceID string, rewrite func([]byte) ([]byte, bool, error)) (int64, error) {
+func (s *Store) rewritePayloads(ctx context.Context, tx *sql.Tx, table, tenantID string, rewrite func([]byte) ([]byte, bool, error)) (int64, error) {
 	idColumn := "event_id"
 	if table == "_notification_deliveries" {
 		idColumn = "delivery_id"
 	}
-	statement, args, err := query.NewWorkspaceSelectBuilder(s.Renderer, table, workspaceID).Columns(idColumn, "payload_json").Build()
+	statement, args, err := query.NewTenantSelectBuilder(s.Renderer, table, tenantID).Columns(idColumn, "payload_json").Build()
 	if err != nil {
 		return 0, err
 	}
@@ -281,7 +281,7 @@ func (s *Store) rewritePayloads(ctx context.Context, tx *sql.Tx, table, workspac
 			return changed, rewriteErr
 		}
 		if matched {
-			statement, updateArgs, err := query.NewWorkspaceUpdateBuilder(s.Renderer, table, workspaceID).Set("payload_json", string(raw)).Where(query.Equal(idColumn, value[0])).Build()
+			statement, updateArgs, err := query.NewTenantUpdateBuilder(s.Renderer, table, tenantID).Set("payload_json", string(raw)).Where(query.Equal(idColumn, value[0])).Build()
 			if err != nil {
 				return changed, err
 			}
@@ -294,8 +294,8 @@ func (s *Store) rewritePayloads(ctx context.Context, tx *sql.Tx, table, workspac
 	return changed, nil
 }
 
-func anonymousSubject(workspaceID, subjectID string) string {
-	sum := sha256.Sum256([]byte(workspaceID + "\x00" + subjectID))
+func anonymousSubject(tenantID, subjectID string) string {
+	sum := sha256.Sum256([]byte(tenantID + "\x00" + subjectID))
 	return "erased-" + hex.EncodeToString(sum[:12])
 }
 

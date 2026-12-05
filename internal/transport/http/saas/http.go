@@ -43,7 +43,7 @@ func (h *Handler) ServeHTTP(response http.ResponseWriter, request *http.Request)
 		return
 	}
 	application := notificationsdk.ApplicationRef{
-		WorkspaceID: strings.TrimSpace(request.Header.Get("X-Domainry-Workspace-ID")), ApplicationKey: strings.TrimSpace(request.Header.Get("X-Domainry-Application-Key")),
+		TenantID: strings.TrimSpace(request.Header.Get("X-Domainry-Tenant-ID")), ApplicationKey: strings.TrimSpace(request.Header.Get("X-Domainry-Application-Key")),
 	}
 	grant, err := notificationsdk.ServiceGrantForRequest(request.Method, request.URL.Path)
 	if err != nil {
@@ -83,7 +83,7 @@ func (h *Handler) ServeHTTP(response http.ResponseWriter, request *http.Request)
 			writeHTTPError(response, err)
 			return
 		}
-		if intent.WorkspaceID != application.WorkspaceID {
+		if intent.TenantID != application.TenantID {
 			writeHTTPError(response, &notificationsdk.Error{Class: notificationsdk.ErrorClassForbidden, Code: "notification.application_scope_mismatch"})
 			return
 		}
@@ -138,25 +138,25 @@ func (h *Handler) ServeHTTP(response http.ResponseWriter, request *http.Request)
 			return
 		}
 		var input struct {
-			WorkspaceID string          `json:"workspace_id"`
-			SubjectID   string          `json:"subject_id"`
-			LegalHolds  json.RawMessage `json:"legal_holds,omitempty"`
+			TenantID   string          `json:"tenant_id"`
+			SubjectID  string          `json:"subject_id"`
+			LegalHolds json.RawMessage `json:"legal_holds,omitempty"`
 		}
 		if err := decodeJSON(request.Body, &input); err != nil {
 			writeHTTPError(response, err)
 			return
 		}
-		if strings.TrimSpace(input.WorkspaceID) != application.WorkspaceID || strings.TrimSpace(input.SubjectID) == "" {
+		if strings.TrimSpace(input.TenantID) != application.TenantID || strings.TrimSpace(input.SubjectID) == "" {
 			writeHTTPError(response, &notificationsdk.Error{Class: notificationsdk.ErrorClassForbidden, Code: "notification.application_scope_mismatch"})
 			return
 		}
 		var output json.RawMessage
 		if request.URL.Path == "/notification/v1/system/subjects:preview" {
-			output, err = systemBinding.SystemSubjects().PreviewSubject(request.Context(), input.WorkspaceID, input.SubjectID)
+			output, err = systemBinding.SystemSubjects().PreviewSubject(request.Context(), input.TenantID, input.SubjectID)
 		} else if request.URL.Path == "/notification/v1/system/subjects:export" {
-			output, err = systemBinding.SystemSubjects().ExportSubject(request.Context(), input.WorkspaceID, input.SubjectID)
+			output, err = systemBinding.SystemSubjects().ExportSubject(request.Context(), input.TenantID, input.SubjectID)
 		} else {
-			output, err = systemBinding.SystemSubjects().EraseSubject(request.Context(), input.WorkspaceID, input.SubjectID, input.LegalHolds)
+			output, err = systemBinding.SystemSubjects().EraseSubject(request.Context(), input.TenantID, input.SubjectID, input.LegalHolds)
 		}
 		if err != nil {
 			writeHTTPError(response, err)
@@ -179,7 +179,7 @@ func (h *Handler) ServeHTTP(response http.ResponseWriter, request *http.Request)
 				writeHTTPError(response, err)
 				return
 			}
-			if strings.TrimSpace(input.WorkspaceID) != application.WorkspaceID {
+			if strings.TrimSpace(input.TenantID) != application.TenantID {
 				writeHTTPError(response, &notificationsdk.Error{Class: notificationsdk.ErrorClassForbidden, Code: "notification.application_scope_mismatch"})
 				return
 			}
@@ -196,7 +196,7 @@ func (h *Handler) ServeHTTP(response http.ResponseWriter, request *http.Request)
 			writeHTTPError(response, err)
 			return
 		}
-		if strings.TrimSpace(input.WorkspaceID) != application.WorkspaceID {
+		if strings.TrimSpace(input.TenantID) != application.TenantID {
 			writeHTTPError(response, &notificationsdk.Error{Class: notificationsdk.ErrorClassForbidden, Code: "notification.application_scope_mismatch"})
 			return
 		}
@@ -217,7 +217,7 @@ func (h *Handler) ServeHTTP(response http.ResponseWriter, request *http.Request)
 			return
 		}
 		var input struct {
-			WorkspaceID     string `json:"workspace_id"`
+			TenantID        string `json:"tenant_id"`
 			RecipientUserID string `json:"recipient_user_id"`
 			GroupKey        string `json:"group_key"`
 		}
@@ -225,11 +225,11 @@ func (h *Handler) ServeHTTP(response http.ResponseWriter, request *http.Request)
 			writeHTTPError(response, err)
 			return
 		}
-		if strings.TrimSpace(input.WorkspaceID) != application.WorkspaceID || strings.TrimSpace(input.RecipientUserID) == "" || strings.TrimSpace(input.GroupKey) == "" {
+		if strings.TrimSpace(input.TenantID) != application.TenantID || strings.TrimSpace(input.RecipientUserID) == "" || strings.TrimSpace(input.GroupKey) == "" {
 			writeHTTPError(response, &notificationsdk.Error{Class: notificationsdk.ErrorClassForbidden, Code: "notification.application_scope_mismatch"})
 			return
 		}
-		group, found, err := alertBinding.SystemAlerts().GetAlertGroup(request.Context(), input.WorkspaceID, input.RecipientUserID, input.GroupKey)
+		group, found, err := alertBinding.SystemAlerts().GetAlertGroup(request.Context(), input.TenantID, input.RecipientUserID, input.GroupKey)
 		if err != nil {
 			writeHTTPError(response, err)
 			return
@@ -292,7 +292,7 @@ func (h *Handler) ServeHTTP(response http.ResponseWriter, request *http.Request)
 			writeHTTPError(response, err)
 			return
 		}
-		if bundle.Source.WorkspaceID != application.WorkspaceID || bundle.Source.ApplicationKey != application.ApplicationKey {
+		if bundle.Source.TenantID != application.TenantID || bundle.Source.ApplicationKey != application.ApplicationKey {
 			writeHTTPError(response, &notificationsdk.Error{Class: notificationsdk.ErrorClassForbidden, Code: "notification.application_scope_mismatch"})
 			return
 		}

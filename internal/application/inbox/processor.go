@@ -28,7 +28,7 @@ type AudienceResolver interface {
 }
 
 type RecipientLocaleResolver interface {
-	RecipientLocale(context.Context, notification.WorkspaceID, notification.UserID) (string, error)
+	RecipientLocale(context.Context, notification.TenantID, notification.UserID) (string, error)
 }
 
 // Processor claims durable events, resolves dynamic audiences, and atomically
@@ -73,7 +73,7 @@ func (p *Processor) ProcessDue(ctx context.Context, limit int) (int, error) {
 	}
 	processed := 0
 	for _, event := range events {
-		completed, processErr := p.processAt(ctx, event.WorkspaceID, event.EventID, now)
+		completed, processErr := p.processAt(ctx, event.TenantID, event.EventID, now)
 		if processErr != nil {
 			return processed, processErr
 		}
@@ -84,12 +84,12 @@ func (p *Processor) ProcessDue(ctx context.Context, limit int) (int, error) {
 	return processed, nil
 }
 
-func (p *Processor) Process(ctx context.Context, workspaceID notification.WorkspaceID, eventID string) (bool, error) {
-	return p.processAt(ctx, workspaceID, strings.TrimSpace(eventID), p.clock.Now().UTC())
+func (p *Processor) Process(ctx context.Context, tenantID notification.TenantID, eventID string) (bool, error) {
+	return p.processAt(ctx, tenantID, strings.TrimSpace(eventID), p.clock.Now().UTC())
 }
 
-func (p *Processor) processAt(ctx context.Context, workspaceID notification.WorkspaceID, eventID string, now time.Time) (bool, error) {
-	claimed, found, err := p.events.Claim(ctx, workspaceID, eventID, p.workerID, notification.Timestamp(now), notification.Timestamp(now.Add(eventLeaseDuration)))
+func (p *Processor) processAt(ctx context.Context, tenantID notification.TenantID, eventID string, now time.Time) (bool, error) {
+	claimed, found, err := p.events.Claim(ctx, tenantID, eventID, p.workerID, notification.Timestamp(now), notification.Timestamp(now.Add(eventLeaseDuration)))
 	if err != nil || !found {
 		return false, err
 	}
@@ -133,7 +133,7 @@ func (p *Processor) materialize(ctx context.Context, event Event) error {
 		locale := ""
 		if p.recipientLocale != nil {
 			var err error
-			locale, err = p.recipientLocale.RecipientLocale(ctx, event.WorkspaceID, recipient)
+			locale, err = p.recipientLocale.RecipientLocale(ctx, event.TenantID, recipient)
 			if err != nil {
 				return err
 			}
@@ -149,7 +149,7 @@ func (p *Processor) materialize(ctx context.Context, event Event) error {
 	}
 	if p.notifier != nil {
 		for _, plan := range event.ChannelPlans {
-			p.notifier.Notify(ctx, notification.Work{Kind: notification.WorkChannelPlan, WorkspaceID: plan.WorkspaceID, TaskID: plan.DeliveryID})
+			p.notifier.Notify(ctx, notification.Work{Kind: notification.WorkChannelPlan, TenantID: plan.TenantID, TaskID: plan.DeliveryID})
 		}
 	}
 	return nil
@@ -230,7 +230,7 @@ func itemFromEvent(event Event, recipient notification.UserID, locale string) (I
 	}
 	snapshot := snapshotForLocale(event, locale)
 	return Item{
-		ItemID: itemID, ItemKey: inboxItemKey(event.WorkspaceID.String(), recipient.String(), identity), WorkspaceID: event.WorkspaceID, RecipientUserID: recipient,
+		ItemID: itemID, ItemKey: inboxItemKey(event.TenantID.String(), recipient.String(), identity), TenantID: event.TenantID, RecipientUserID: recipient,
 		EventID: event.EventID, EventType: event.EventType, Source: event.Source, Category: event.Category, Severity: event.Severity,
 		Title: snapshot.Title, Body: snapshot.Body, Facts: append([]template.Fact(nil), snapshot.Facts...), Actions: append([]ActionRef(nil), snapshot.Actions...),
 		TemplateKey: snapshot.TemplateKey, TemplateVersion: snapshot.TemplateVersion, TemplateLocale: snapshot.TemplateLocale, TemplateContentHash: snapshot.TemplateContentHash,

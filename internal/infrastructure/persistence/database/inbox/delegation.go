@@ -16,19 +16,19 @@ import (
 
 var _ inbox.DelegationStore = (*Store)(nil)
 
-var delegationReadColumns = []string{"id", "delegation_id", "workspace_id", "owner_user_id", "delegate_user_id", "starts_at", "ends_at", "enabled", "created_at", "updated_at"}
-var delegationInsertColumns = []string{"delegation_id", "workspace_id", "owner_user_id", "delegate_user_id", "starts_at", "ends_at", "enabled", "created_at", "updated_at"}
+var delegationReadColumns = []string{"id", "delegation_id", "tenant_id", "owner_user_id", "delegate_user_id", "starts_at", "ends_at", "enabled", "created_at", "updated_at"}
+var delegationInsertColumns = []string{"delegation_id", "tenant_id", "owner_user_id", "delegate_user_id", "starts_at", "ends_at", "enabled", "created_at", "updated_at"}
 
-func (s *Store) ListDelegations(ctx context.Context, workspaceID notification.WorkspaceID, ownerID notification.UserID) ([]inbox.Delegation, error) {
-	if workspaceID == "" || ownerID == "" {
+func (s *Store) ListDelegations(ctx context.Context, tenantID notification.TenantID, ownerID notification.UserID) ([]inbox.Delegation, error) {
+	if tenantID == "" || ownerID == "" {
 		return nil, fmt.Errorf("notification inbox delegation owner identity is required")
 	}
-	if err := s.requireWorkspace(workspaceID); err != nil {
+	if err := s.requireTenant(tenantID); err != nil {
 		return nil, err
 	}
-	ctx = s.workspaceScope.Context(ctx, workspaceID)
+	ctx = s.tenantScope.Context(ctx, tenantID)
 	predicate := query.Equal("owner_user_id", ownerID.String())
-	queryValue, args, err := query.NewWorkspaceSelectBuilder(s.Renderer, "_notification_inbox_delegations", workspaceID.String()).Columns(delegationReadColumns...).Where(predicate).OrderBy(query.Ascending("created_at"), query.Ascending("id")).Build()
+	queryValue, args, err := query.NewTenantSelectBuilder(s.Renderer, "_notification_inbox_delegations", tenantID.String()).Columns(delegationReadColumns...).Where(predicate).OrderBy(query.Ascending("created_at"), query.Ascending("id")).Build()
 	if err != nil {
 		return nil, err
 	}
@@ -49,24 +49,24 @@ func (s *Store) ListDelegations(ctx context.Context, workspaceID notification.Wo
 }
 
 func (s *Store) SaveDelegation(ctx context.Context, value inbox.Delegation) (inbox.Delegation, error) {
-	if value.DelegationID == "" || value.WorkspaceID == "" || value.OwnerUserID == "" || value.DelegateUserID == "" {
+	if value.DelegationID == "" || value.TenantID == "" || value.OwnerUserID == "" || value.DelegateUserID == "" {
 		return value, fmt.Errorf("notification inbox delegation identity is required")
 	}
-	if err := s.requireWorkspace(value.WorkspaceID); err != nil {
+	if err := s.requireTenant(value.TenantID); err != nil {
 		return value, err
 	}
-	ctx = s.workspaceScope.Context(ctx, value.WorkspaceID)
+	ctx = s.tenantScope.Context(ctx, value.TenantID)
 	tx, err := s.Database.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
 	if err != nil {
 		return value, err
 	}
 	defer tx.Rollback()
-	exists, err := s.delegationExists(ctx, tx, value.WorkspaceID, value.OwnerUserID, value.DelegationID)
+	exists, err := s.delegationExists(ctx, tx, value.TenantID, value.OwnerUserID, value.DelegationID)
 	if err != nil {
 		return value, err
 	}
 	if !exists {
-		_, err = s.WorkspaceInsert(ctx, tx, value.WorkspaceID.String(), "_notification_inbox_delegations", delegationInsertColumns, value.DelegationID, value.WorkspaceID.String(),
+		_, err = s.TenantInsert(ctx, tx, value.TenantID.String(), "_notification_inbox_delegations", delegationInsertColumns, value.DelegationID, value.TenantID.String(),
 			value.OwnerUserID.String(), value.DelegateUserID.String(), notification.TimestampMillis(value.StartsAt), notification.TimestampMillis(value.EndsAt), value.Enabled, notification.TimestampMillis(value.CreatedAt), notification.TimestampMillis(value.UpdatedAt))
 		if err != nil {
 			return value, fmt.Errorf("insert notification inbox delegation: %w", err)
@@ -74,7 +74,7 @@ func (s *Store) SaveDelegation(ctx context.Context, value inbox.Delegation) (inb
 		return value, tx.Commit()
 	}
 	predicate := query.And(query.Equal("owner_user_id", value.OwnerUserID.String()), query.Equal("delegation_id", value.DelegationID))
-	queryValue, args, err := query.NewWorkspaceUpdateBuilder(s.Renderer, "_notification_inbox_delegations", value.WorkspaceID.String()).Set("delegate_user_id", value.DelegateUserID.String()).Set("starts_at", notification.TimestampMillis(value.StartsAt)).Set("ends_at", notification.TimestampMillis(value.EndsAt)).Set("enabled", value.Enabled).Set("updated_at", notification.TimestampMillis(value.UpdatedAt)).Where(predicate).Build()
+	queryValue, args, err := query.NewTenantUpdateBuilder(s.Renderer, "_notification_inbox_delegations", value.TenantID.String()).Set("delegate_user_id", value.DelegateUserID.String()).Set("starts_at", notification.TimestampMillis(value.StartsAt)).Set("ends_at", notification.TimestampMillis(value.EndsAt)).Set("enabled", value.Enabled).Set("updated_at", notification.TimestampMillis(value.UpdatedAt)).Where(predicate).Build()
 	if err != nil {
 		return value, err
 	}
@@ -92,26 +92,26 @@ func (s *Store) SaveDelegation(ctx context.Context, value inbox.Delegation) (inb
 	return value, tx.Commit()
 }
 
-func (s *Store) DeleteDelegation(ctx context.Context, workspaceID notification.WorkspaceID, ownerID notification.UserID, delegationID string) (bool, error) {
+func (s *Store) DeleteDelegation(ctx context.Context, tenantID notification.TenantID, ownerID notification.UserID, delegationID string) (bool, error) {
 	delegationID = strings.TrimSpace(delegationID)
-	if workspaceID == "" || ownerID == "" || delegationID == "" {
+	if tenantID == "" || ownerID == "" || delegationID == "" {
 		return false, fmt.Errorf("notification inbox delegation identity is required")
 	}
-	if err := s.requireWorkspace(workspaceID); err != nil {
+	if err := s.requireTenant(tenantID); err != nil {
 		return false, err
 	}
-	ctx = s.workspaceScope.Context(ctx, workspaceID)
+	ctx = s.tenantScope.Context(ctx, tenantID)
 	tx, err := s.Database.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
 	if err != nil {
 		return false, err
 	}
 	defer tx.Rollback()
-	exists, err := s.delegationExists(ctx, tx, workspaceID, ownerID, delegationID)
+	exists, err := s.delegationExists(ctx, tx, tenantID, ownerID, delegationID)
 	if err != nil || !exists {
 		return false, err
 	}
 	predicate := query.And(query.Equal("owner_user_id", ownerID.String()), query.Equal("delegation_id", delegationID))
-	queryValue, args, err := query.NewWorkspaceDeleteBuilder(s.Renderer, "_notification_inbox_delegations", workspaceID.String()).Where(predicate).Build()
+	queryValue, args, err := query.NewTenantDeleteBuilder(s.Renderer, "_notification_inbox_delegations", tenantID.String()).Where(predicate).Build()
 	if err != nil {
 		return false, err
 	}
@@ -126,17 +126,17 @@ func (s *Store) DeleteDelegation(ctx context.Context, workspaceID notification.W
 	return true, tx.Commit()
 }
 
-func (s *Store) ListActiveDelegatedOwnerIDs(ctx context.Context, workspaceID notification.WorkspaceID, delegateID notification.UserID, now string) ([]notification.UserID, error) {
-	if workspaceID == "" || delegateID == "" || strings.TrimSpace(now) == "" {
+func (s *Store) ListActiveDelegatedOwnerIDs(ctx context.Context, tenantID notification.TenantID, delegateID notification.UserID, now string) ([]notification.UserID, error) {
+	if tenantID == "" || delegateID == "" || strings.TrimSpace(now) == "" {
 		return nil, fmt.Errorf("notification active delegation query identity is required")
 	}
-	if err := s.requireWorkspace(workspaceID); err != nil {
+	if err := s.requireTenant(tenantID); err != nil {
 		return nil, err
 	}
-	ctx = s.workspaceScope.Context(ctx, workspaceID)
+	ctx = s.tenantScope.Context(ctx, tenantID)
 	nowMillis := notification.TimestampMillis(now)
 	predicate := query.And(query.Equal("delegate_user_id", delegateID.String()), query.Equal("enabled", true), query.Or(query.Equal("starts_at", int64(0)), query.LessThanOrEqual("starts_at", nowMillis)), query.Or(query.Equal("ends_at", int64(0)), query.GreaterThan("ends_at", nowMillis)))
-	queryValue, args, err := query.NewWorkspaceSelectBuilder(s.Renderer, "_notification_inbox_delegations", workspaceID.String()).Columns("owner_user_id").Distinct().Where(predicate).OrderBy(query.Ascending("owner_user_id")).Build()
+	queryValue, args, err := query.NewTenantSelectBuilder(s.Renderer, "_notification_inbox_delegations", tenantID.String()).Columns("owner_user_id").Distinct().Where(predicate).OrderBy(query.Ascending("owner_user_id")).Build()
 	if err != nil {
 		return nil, err
 	}
@@ -156,9 +156,9 @@ func (s *Store) ListActiveDelegatedOwnerIDs(ctx context.Context, workspaceID not
 	return values, rows.Err()
 }
 
-func (s *Store) delegationExists(ctx context.Context, queryer sqlhost.Queryer, workspaceID notification.WorkspaceID, ownerID notification.UserID, delegationID string) (bool, error) {
+func (s *Store) delegationExists(ctx context.Context, queryer sqlhost.Queryer, tenantID notification.TenantID, ownerID notification.UserID, delegationID string) (bool, error) {
 	predicate := query.And(query.Equal("owner_user_id", ownerID.String()), query.Equal("delegation_id", delegationID))
-	statement, args, err := query.NewWorkspaceSelectBuilder(s.Renderer, "_notification_inbox_delegations", workspaceID.String()).Columns("delegation_id").Where(predicate).Build()
+	statement, args, err := query.NewTenantSelectBuilder(s.Renderer, "_notification_inbox_delegations", tenantID.String()).Columns("delegation_id").Where(predicate).Build()
 	if err != nil {
 		return false, err
 	}
@@ -173,7 +173,7 @@ func (s *Store) delegationExists(ctx context.Context, queryer sqlhost.Queryer, w
 func scanDelegation(row scanner) (inbox.Delegation, error) {
 	var value inbox.Delegation
 	var startsAt, endsAt, createdAt, updatedAt int64
-	err := row.Scan(&value.ID, &value.DelegationID, &value.WorkspaceID, &value.OwnerUserID, &value.DelegateUserID, &startsAt, &endsAt,
+	err := row.Scan(&value.ID, &value.DelegationID, &value.TenantID, &value.OwnerUserID, &value.DelegateUserID, &startsAt, &endsAt,
 		&value.Enabled, &createdAt, &updatedAt)
 	value.StartsAt, value.EndsAt = notification.MillisTimestamp(startsAt), notification.MillisTimestamp(endsAt)
 	value.CreatedAt, value.UpdatedAt = notification.MillisTimestamp(createdAt), notification.MillisTimestamp(updatedAt)

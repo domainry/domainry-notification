@@ -74,7 +74,7 @@ func (c *Compiler) Compile(intent Intent) (Event, error) {
 		actionState = ActionState(strings.TrimSpace(string(intent.ActionState)))
 	}
 	event := Event{
-		EventID: eventID, WorkspaceID: notification.WorkspaceID(strings.TrimSpace(intent.WorkspaceID.String())), Source: eventType.Source,
+		EventID: eventID, TenantID: notification.TenantID(strings.TrimSpace(intent.TenantID.String())), Source: eventType.Source,
 		SourceEventID: strings.TrimSpace(intent.SourceEventID), EventType: eventType.Key, Category: eventType.Category,
 		Severity: severity, RecipientUserIDs: append([]notification.UserID(nil), intent.RecipientUserIDs...), AudienceResolverKeys: resolverKeys,
 		SubjectType: strings.TrimSpace(intent.SubjectType), SubjectID: strings.TrimSpace(intent.SubjectID), SubjectVersion: strings.TrimSpace(intent.SubjectVersion),
@@ -98,7 +98,7 @@ func (c *Compiler) Compile(intent Intent) (Event, error) {
 		if err != nil {
 			return Event{}, err
 		}
-		plan.WorkspaceID, plan.EventID, plan.Status = event.WorkspaceID, event.EventID, "queued"
+		plan.TenantID, plan.EventID, plan.Status = event.TenantID, event.EventID, "queued"
 		plan.CreatedAt, plan.UpdatedAt = now, now
 	}
 	return event, nil
@@ -228,7 +228,7 @@ func digestKey(intent Intent, channel RuleChannel) string {
 	for _, recipient := range intent.RecipientUserIDs {
 		recipients = append(recipients, recipient.String())
 	}
-	return stableKey(intent.WorkspaceID.String(), intent.EventType, channel.Channel, channel.TemplateKey, channel.ConnectionKey, strings.Join(recipients, ","), strings.TrimSpace(intent.Locale))
+	return stableKey(intent.TenantID.String(), intent.EventType, channel.Channel, channel.TemplateKey, channel.ConnectionKey, strings.Join(recipients, ","), strings.TrimSpace(intent.Locale))
 }
 
 func cloneVariables(source map[string]any) map[string]any {

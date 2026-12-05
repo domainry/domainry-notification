@@ -63,7 +63,7 @@ func TestMailboxPersonalMutationsAndAlertAcknowledgement(t *testing.T) {
 	}
 }
 
-func TestGetAlertGroupRequiresExactWorkspaceRecipientAndGroup(t *testing.T) {
+func TestGetAlertGroupRequiresExactTenantRecipientAndGroup(t *testing.T) {
 	db, store := migratedStore(t)
 	event := claimedEvent()
 	insertClaimedEvent(t, db, event)
@@ -71,22 +71,22 @@ func TestGetAlertGroupRequiresExactWorkspaceRecipientAndGroup(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	group, found, err := store.GetAlertGroup(t.Context(), "workspace-1", "user-1", event.GroupKey)
+	group, found, err := store.GetAlertGroup(t.Context(), "tenant-1", "user-1", event.GroupKey)
 	if err != nil || !found || group.State != inbox.AlertFiring || group.LastEventID != event.EventID || group.RecipientUserID != "user-1" {
 		t.Fatalf("group=%+v found=%v err=%v", group, found, err)
 	}
-	if _, found, err := store.GetAlertGroup(t.Context(), "workspace-1", "user-2", event.GroupKey); err != nil || found {
+	if _, found, err := store.GetAlertGroup(t.Context(), "tenant-1", "user-2", event.GroupKey); err != nil || found {
 		t.Fatalf("foreign recipient found=%v err=%v", found, err)
 	}
-	if _, found, err := store.GetAlertGroup(t.Context(), "workspace-1", "user-1", "another-group"); err != nil || found {
+	if _, found, err := store.GetAlertGroup(t.Context(), "tenant-1", "user-1", "another-group"); err != nil || found {
 		t.Fatalf("foreign group found=%v err=%v", found, err)
 	}
-	if _, _, err := store.GetAlertGroup(t.Context(), "workspace-2", "user-1", event.GroupKey); err == nil {
-		t.Fatal("expected cross-workspace read rejection")
+	if _, _, err := store.GetAlertGroup(t.Context(), "tenant-2", "user-1", event.GroupKey); err == nil {
+		t.Fatal("expected cross-tenant read rejection")
 	}
 }
 
-func TestMailboxWorkspaceIsolationAndAtomicMarkAllRead(t *testing.T) {
+func TestMailboxTenantIsolationAndAtomicMarkAllRead(t *testing.T) {
 	db, store := migratedStore(t)
 	first := claimedEvent()
 	insertClaimedEvent(t, db, first)
@@ -94,7 +94,7 @@ func TestMailboxWorkspaceIsolationAndAtomicMarkAllRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	second := claimedEvent()
-	second.EventID, second.WorkspaceID, second.SourceEventID = "event-2", "workspace-2", "run-2"
+	second.EventID, second.TenantID, second.SourceEventID = "event-2", "tenant-2", "run-2"
 	second.ChannelPlans = nil
 	insertClaimedEvent(t, db, second)
 	if err := store.Materialize(t.Context(), second, []inbox.Item{mailboxItem(second, "item-3", "user-1")}); err != nil {
@@ -106,37 +106,37 @@ func TestMailboxWorkspaceIsolationAndAtomicMarkAllRead(t *testing.T) {
 	if err != nil || updated != 2 {
 		t.Fatalf("updated=%d err=%v", updated, err)
 	}
-	var workspaceOneUnread, workspaceTwoUnread int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM _notification_inbox_items WHERE workspace_id = ? AND read_at = 0`, "workspace-1").Scan(&workspaceOneUnread); err != nil {
+	var tenantOneUnread, tenantTwoUnread int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM _notification_inbox_items WHERE tenant_id = ? AND read_at = 0`, "tenant-1").Scan(&tenantOneUnread); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.QueryRow(`SELECT COUNT(*) FROM _notification_inbox_items WHERE workspace_id = ? AND read_at = 0`, "workspace-2").Scan(&workspaceTwoUnread); err != nil {
+	if err := db.QueryRow(`SELECT COUNT(*) FROM _notification_inbox_items WHERE tenant_id = ? AND read_at = 0`, "tenant-2").Scan(&tenantTwoUnread); err != nil {
 		t.Fatal(err)
 	}
-	if workspaceOneUnread != 0 || workspaceTwoUnread != 1 {
-		t.Fatalf("unread workspace-1=%d workspace-2=%d", workspaceOneUnread, workspaceTwoUnread)
+	if tenantOneUnread != 0 || tenantTwoUnread != 1 {
+		t.Fatalf("unread tenant-1=%d tenant-2=%d", tenantOneUnread, tenantTwoUnread)
 	}
 
 	foreign := personalMailboxQuery("user-1")
-	foreign.WorkspaceID = "workspace-2"
+	foreign.TenantID = "tenant-2"
 	if _, _, err := store.ListItems(t.Context(), foreign); err == nil {
-		t.Fatal("cross-workspace read was accepted")
+		t.Fatal("cross-tenant read was accepted")
 	}
 	if _, _, err := store.SetRead(t.Context(), foreign, "item-3", "now", "now"); err == nil {
-		t.Fatal("cross-workspace mutation was accepted")
+		t.Fatal("cross-tenant mutation was accepted")
 	}
-	if err := db.QueryRow(`SELECT COUNT(*) FROM _notification_inbox_items WHERE workspace_id = ? AND read_at = 0`, "workspace-2").Scan(&workspaceTwoUnread); err != nil || workspaceTwoUnread != 1 {
-		t.Fatalf("unauthorized mutation changed foreign rows: unread=%d err=%v", workspaceTwoUnread, err)
+	if err := db.QueryRow(`SELECT COUNT(*) FROM _notification_inbox_items WHERE tenant_id = ? AND read_at = 0`, "tenant-2").Scan(&tenantTwoUnread); err != nil || tenantTwoUnread != 1 {
+		t.Fatalf("unauthorized mutation changed foreign rows: unread=%d err=%v", tenantTwoUnread, err)
 	}
 }
 
 func mailboxItem(event inbox.Event, id string, recipient notification.UserID) inbox.Item {
-	return inbox.Item{ItemID: id, ItemKey: id, WorkspaceID: event.WorkspaceID, RecipientUserID: recipient, EventID: event.EventID,
+	return inbox.Item{ItemID: id, ItemKey: id, TenantID: event.TenantID, RecipientUserID: recipient, EventID: event.EventID,
 		EventType: event.EventType, Source: event.Source, Category: event.Category, Severity: event.Severity, Title: "Build failed", Body: "Open run",
 		ActionState: inbox.ActionOpen, AlertState: inbox.AlertFiring, GroupKey: event.GroupKey, OccurrenceCount: 1,
 		FirstOccurredAt: event.OccurredAt, LastOccurredAt: event.OccurredAt, CreatedAt: event.CreatedAt, UpdatedAt: event.UpdatedAt}
 }
 
 func personalMailboxQuery(user notification.UserID) inbox.Query {
-	return inbox.Query{WorkspaceID: "workspace-1", ViewerUserID: user, RecipientUserID: user, RecipientUserIDs: []notification.UserID{user}, Scope: inbox.ScopeMine, Mailbox: inbox.MailboxInbox, Limit: 20}
+	return inbox.Query{TenantID: "tenant-1", ViewerUserID: user, RecipientUserID: user, RecipientUserIDs: []notification.UserID{user}, Scope: inbox.ScopeMine, Mailbox: inbox.MailboxInbox, Limit: 20}
 }

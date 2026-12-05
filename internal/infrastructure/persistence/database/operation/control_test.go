@@ -40,13 +40,13 @@ func TestOperationControlStorePersistsAndFencesRevision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, found, err := store.GetOperationControl(t.Context(), "notification_migration", "workspace_cutover", "workspace-1"); err != nil || found {
+	if _, found, err := store.GetOperationControl(t.Context(), "notification_migration", "tenant_cutover", "tenant-1"); err != nil || found {
 		t.Fatalf("unexpected initial control: found=%v err=%v", found, err)
 	}
 	now := time.Date(2026, 9, 23, 1, 0, 0, 0, time.UTC)
 	control := modulehost.OperationControl{
-		SystemPurpose: "notification_migration", Kind: "workspace_cutover", Owner: "workspace-1", State: "frozen",
-		Reason: "notification workspace migration", Reference: `{"migration_id":"migration-1","role":"source"}`,
+		SystemPurpose: "notification_migration", Kind: "tenant_cutover", Owner: "tenant-1", State: "frozen",
+		Reason: "notification tenant migration", Reference: `{"migration_id":"migration-1","role":"source"}`,
 		UpdatedBy: "notification", Revision: 1, UpdatedAt: now,
 	}
 	if changed, err := store.PutOperationControl(t.Context(), control, 0); err != nil || !changed {

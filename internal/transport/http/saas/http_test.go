@@ -23,7 +23,7 @@ func TestRemoteFactoryPassesDeploymentNeutralContractSuite(t *testing.T) {
 	httpServer := httptest.NewServer(handler)
 	t.Cleanup(httpServer.Close)
 	contracttest.Run(t, func(testing.TB) (notificationsdk.Factory, notificationsdk.ApplicationRef) {
-		return notificationremote.NewFactory(notificationremote.Config{BaseURL: httpServer.URL, ServiceCredential: "service-token", HTTPClient: httpServer.Client()}), notificationsdk.ApplicationRef{WorkspaceID: "workspace", ApplicationKey: "runtime"}
+		return notificationremote.NewFactory(notificationremote.Config{BaseURL: httpServer.URL, ServiceCredential: "service-token", HTTPClient: httpServer.Client()}), notificationsdk.ApplicationRef{TenantID: "tenant", ApplicationKey: "runtime"}
 	})
 }
 
@@ -42,12 +42,12 @@ func TestRemoteFactoryAndPublisherUseServerWireContract(t *testing.T) {
 	httpServer := httptest.NewServer(handler)
 	t.Cleanup(httpServer.Close)
 	factory := notificationremote.NewFactory(notificationremote.Config{BaseURL: httpServer.URL, ServiceCredential: "service-token", HTTPClient: httpServer.Client()})
-	application := notificationsdk.ApplicationRef{WorkspaceID: "workspace-a", ApplicationKey: "runtime-a"}
+	application := notificationsdk.ApplicationRef{TenantID: "tenant-a", ApplicationKey: "runtime-a"}
 	binding, err := factory.Open(t.Context(), application)
 	if err != nil {
 		t.Fatal(err)
 	}
-	intent := contract.NotificationIntent{WorkspaceID: "workspace-a", SourceEventID: "record-a:created", EventType: "record.created", RecipientUserIDs: []string{"user-a"}, OccurredAt: "2026-08-28T00:00:00Z"}
+	intent := contract.NotificationIntent{TenantID: "tenant-a", SourceEventID: "record-a:created", EventType: "record.created", RecipientUserIDs: []string{"user-a"}, OccurredAt: "2026-08-28T00:00:00Z"}
 	event, created, err := binding.Publisher().PublishIntent(t.Context(), intent)
 	if err != nil {
 		t.Fatal(err)
@@ -138,7 +138,7 @@ func TestHandlerSystemMigrationRejectsCrossApplicationBundleBeforeImport(t *test
 	handler, _ := NewHandler(&serviceAuthenticationStub{}, &bindingResolverStub{binding: &httpBindingStub{publisher: &httpPublisherStub{}, migration: migration}})
 	bundle := contract.NotificationPortableBundle{
 		FormatVersion: contract.NotificationPortableFormatV1,
-		Source:        contract.NotificationPortableScope{WorkspaceID: "workspace-b", ApplicationKey: "runtime-a"},
+		Source:        contract.NotificationPortableScope{TenantID: "tenant-b", ApplicationKey: "runtime-a"},
 		Tables:        []contract.NotificationPortableTable{{Name: "_notification_events", Columns: []string{"id"}, Rows: [][]json.RawMessage{{json.RawMessage(`"event"`)}}}},
 		Fingerprint:   "fingerprint",
 	}
@@ -146,7 +146,7 @@ func TestHandlerSystemMigrationRejectsCrossApplicationBundleBeforeImport(t *test
 	request := httptest.NewRequest(http.MethodPost, "/notification/v1/system/migration:import", bytes.NewReader(body))
 	request.Header.Set("X-Domainry-Service-Credential", "service-token")
 	request.Header.Set("X-Domainry-Tenant-ID", "tenant-a")
-	request.Header.Set("X-Domainry-Workspace-ID", "workspace-a")
+	request.Header.Set("X-Domainry-Tenant-ID", "tenant-a")
 	request.Header.Set("X-Domainry-Application-Key", "runtime-a")
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
@@ -164,30 +164,30 @@ func (s *httpSystemRetentionStub) ProcessBatch(context.Context, contract.Notific
 	return contract.NotificationRetentionBatchResult{Scanned: 1, Done: true}, nil
 }
 
-func (s *httpSystemAlertsStub) GetAlertGroup(_ context.Context, workspaceID, recipientUserID, groupKey string) (contract.NotificationAlertGroup, bool, error) {
+func (s *httpSystemAlertsStub) GetAlertGroup(_ context.Context, tenantID, recipientUserID, groupKey string) (contract.NotificationAlertGroup, bool, error) {
 	s.calls++
-	return contract.NotificationAlertGroup{WorkspaceID: workspaceID, RecipientUserID: recipientUserID, GroupKey: groupKey, State: contract.NotificationAlertFiring}, true, nil
+	return contract.NotificationAlertGroup{TenantID: tenantID, RecipientUserID: recipientUserID, GroupKey: groupKey, State: contract.NotificationAlertFiring}, true, nil
 }
 
-func TestHandlerSystemAlertsEnforcesExactApplicationWorkspace(t *testing.T) {
+func TestHandlerSystemAlertsEnforcesExactApplicationTenant(t *testing.T) {
 	alerts := &httpSystemAlertsStub{}
 	authenticator := &serviceAuthenticationStub{}
 	handler, _ := NewHandler(authenticator, &bindingResolverStub{binding: &httpBindingStub{publisher: &httpPublisherStub{}, alerts: alerts}})
-	for _, workspace := range []string{"workspace-a", "workspace-b"} {
-		body, _ := json.Marshal(map[string]any{"workspace_id": workspace, "recipient_user_id": "admin-1", "group_key": "installation.integration.health.dead_letter"})
+	for _, tenant := range []string{"tenant-a", "tenant-b"} {
+		body, _ := json.Marshal(map[string]any{"tenant_id": tenant, "recipient_user_id": "admin-1", "group_key": "installation.integration.health.dead_letter"})
 		request := httptest.NewRequest(http.MethodPost, "/notification/v1/system/alerts:get-group", bytes.NewReader(body))
 		request.Header.Set("X-Domainry-Service-Credential", "service-token")
 		request.Header.Set("X-Domainry-Tenant-ID", "tenant-a")
-		request.Header.Set("X-Domainry-Workspace-ID", "workspace-a")
+		request.Header.Set("X-Domainry-Tenant-ID", "tenant-a")
 		request.Header.Set("X-Domainry-Application-Key", "runtime-a")
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, request)
 		want := http.StatusOK
-		if workspace != "workspace-a" {
+		if tenant != "tenant-a" {
 			want = http.StatusForbidden
 		}
 		if response.Code != want {
-			t.Fatalf("workspace=%s status=%d body=%s", workspace, response.Code, response.Body.String())
+			t.Fatalf("tenant=%s status=%d body=%s", tenant, response.Code, response.Body.String())
 		}
 	}
 	if alerts.calls != 1 || authenticator.request.Grant.Resource != "notification_governance" || authenticator.request.Grant.Action != "read" {
@@ -195,25 +195,25 @@ func TestHandlerSystemAlertsEnforcesExactApplicationWorkspace(t *testing.T) {
 	}
 }
 
-func TestHandlerSystemRetentionEnforcesExactApplicationWorkspace(t *testing.T) {
+func TestHandlerSystemRetentionEnforcesExactApplicationTenant(t *testing.T) {
 	retention := &httpSystemRetentionStub{}
 	handler, _ := NewHandler(&serviceAuthenticationStub{}, &bindingResolverStub{binding: &httpBindingStub{publisher: &httpPublisherStub{}, retention: retention}})
 	policy := contract.NotificationRetentionPolicy{Key: contract.NotificationRetentionHistoryPolicy, Version: "1", DefaultRetentionSeconds: 3600}
-	for _, workspace := range []string{"workspace-a", "workspace-b"} {
-		body, _ := json.Marshal(contract.NotificationRetentionPreviewRequest{WorkspaceID: workspace, Policy: policy, Now: time.Date(2026, 8, 29, 1, 0, 0, 0, time.UTC)})
+	for _, tenant := range []string{"tenant-a", "tenant-b"} {
+		body, _ := json.Marshal(contract.NotificationRetentionPreviewRequest{TenantID: tenant, Policy: policy, Now: time.Date(2026, 8, 29, 1, 0, 0, 0, time.UTC)})
 		request := httptest.NewRequest(http.MethodPost, "/notification/v1/system/retention:preview", bytes.NewReader(body))
 		request.Header.Set("X-Domainry-Service-Credential", "service-token")
 		request.Header.Set("X-Domainry-Tenant-ID", "tenant-a")
-		request.Header.Set("X-Domainry-Workspace-ID", "workspace-a")
+		request.Header.Set("X-Domainry-Tenant-ID", "tenant-a")
 		request.Header.Set("X-Domainry-Application-Key", "runtime-a")
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, request)
 		want := http.StatusOK
-		if workspace != "workspace-a" {
+		if tenant != "tenant-a" {
 			want = http.StatusForbidden
 		}
 		if response.Code != want {
-			t.Fatalf("workspace=%s status=%d body=%s", workspace, response.Code, response.Body.String())
+			t.Fatalf("tenant=%s status=%d body=%s", tenant, response.Code, response.Body.String())
 		}
 	}
 	if retention.calls != 1 {
@@ -234,24 +234,24 @@ func (s *httpSystemSubjectsStub) EraseSubject(context.Context, string, string, j
 	return json.RawMessage(`{"erased":true}`), nil
 }
 
-func TestHandlerSystemSubjectsEnforceExactApplicationWorkspace(t *testing.T) {
+func TestHandlerSystemSubjectsEnforceExactApplicationTenant(t *testing.T) {
 	subjects := &httpSystemSubjectsStub{}
 	handler, _ := NewHandler(&serviceAuthenticationStub{}, &bindingResolverStub{binding: &httpBindingStub{publisher: &httpPublisherStub{}, subjects: subjects}})
-	for _, workspace := range []string{"workspace-a", "workspace-b"} {
-		body, _ := json.Marshal(map[string]any{"workspace_id": workspace, "subject_id": "user"})
+	for _, tenant := range []string{"tenant-a", "tenant-b"} {
+		body, _ := json.Marshal(map[string]any{"tenant_id": tenant, "subject_id": "user"})
 		request := httptest.NewRequest(http.MethodPost, "/notification/v1/system/subjects:preview", bytes.NewReader(body))
 		request.Header.Set("X-Domainry-Service-Credential", "service-token")
 		request.Header.Set("X-Domainry-Tenant-ID", "tenant-a")
-		request.Header.Set("X-Domainry-Workspace-ID", "workspace-a")
+		request.Header.Set("X-Domainry-Tenant-ID", "tenant-a")
 		request.Header.Set("X-Domainry-Application-Key", "runtime-a")
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, request)
 		want := http.StatusOK
-		if workspace != "workspace-a" {
+		if tenant != "tenant-a" {
 			want = http.StatusForbidden
 		}
 		if response.Code != want {
-			t.Fatalf("workspace=%s status=%d body=%s", workspace, response.Code, response.Body.String())
+			t.Fatalf("tenant=%s status=%d body=%s", tenant, response.Code, response.Body.String())
 		}
 	}
 	if subjects.calls != 1 {
@@ -275,7 +275,7 @@ func TestHandlerSystemTemplatesUseServiceAuthenticationWithoutUserBearer(t *test
 	request := httptest.NewRequest(http.MethodPost, "/notification/v1/system/templates:sync-published", bytes.NewReader(body))
 	request.Header.Set("X-Domainry-Service-Credential", "service-token")
 	request.Header.Set("X-Domainry-Tenant-ID", "tenant-a")
-	request.Header.Set("X-Domainry-Workspace-ID", "workspace-a")
+	request.Header.Set("X-Domainry-Tenant-ID", "tenant-a")
 	request.Header.Set("X-Domainry-Application-Key", "runtime-a")
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
@@ -292,33 +292,33 @@ func TestHandlerAuthenticatesAndPublishesScopedIntent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	intent := contract.NotificationIntent{WorkspaceID: "workspace-a", SourceEventID: "record-a:created", EventType: "record.created", OccurredAt: "2026-08-28T00:00:00Z"}
+	intent := contract.NotificationIntent{TenantID: "tenant-a", SourceEventID: "record-a:created", EventType: "record.created", OccurredAt: "2026-08-28T00:00:00Z"}
 	body, _ := json.Marshal(intent)
 	request := httptest.NewRequest(http.MethodPost, "/notification/v1/events:publish", bytes.NewReader(body))
 	request.Header.Set("X-Domainry-Service-Credential", "service-token")
 	request.Header.Set("X-Domainry-Tenant-ID", "tenant-a")
-	request.Header.Set("X-Domainry-Workspace-ID", "workspace-a")
+	request.Header.Set("X-Domainry-Tenant-ID", "tenant-a")
 	request.Header.Set("X-Domainry-Application-Key", "runtime-a")
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
 	if response.Code != http.StatusOK || publisher.intent.SourceEventID != intent.SourceEventID {
 		t.Fatalf("status=%d body=%s intent=%+v", response.Code, response.Body.String(), publisher.intent)
 	}
-	application := notificationsdk.ApplicationRef{WorkspaceID: "workspace-a", ApplicationKey: "runtime-a"}
+	application := notificationsdk.ApplicationRef{TenantID: "tenant-a", ApplicationKey: "runtime-a"}
 	if authenticator.request.Credential != "service-token" || authenticator.request.Application != application || resolver.application != application {
 		t.Fatalf("auth=%+v resolved=%+v", authenticator.request, resolver.application)
 	}
 }
 
-func TestHandlerRejectsWorkspacePayloadMismatchBeforePublication(t *testing.T) {
+func TestHandlerRejectsTenantPayloadMismatchBeforePublication(t *testing.T) {
 	publisher := &httpPublisherStub{}
 	handler, _ := NewHandler(&serviceAuthenticationStub{}, &bindingResolverStub{binding: &httpBindingStub{publisher: publisher}})
-	intent := contract.NotificationIntent{WorkspaceID: "workspace-b", SourceEventID: "record-a:created", EventType: "record.created", OccurredAt: "2026-08-28T00:00:00Z"}
+	intent := contract.NotificationIntent{TenantID: "tenant-b", SourceEventID: "record-a:created", EventType: "record.created", OccurredAt: "2026-08-28T00:00:00Z"}
 	body, _ := json.Marshal(intent)
 	request := httptest.NewRequest(http.MethodPost, "/notification/v1/events:publish", bytes.NewReader(body))
 	request.Header.Set("X-Domainry-Service-Credential", "service-token")
 	request.Header.Set("X-Domainry-Tenant-ID", "tenant-a")
-	request.Header.Set("X-Domainry-Workspace-ID", "workspace-a")
+	request.Header.Set("X-Domainry-Tenant-ID", "tenant-a")
 	request.Header.Set("X-Domainry-Application-Key", "runtime-a")
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
@@ -332,7 +332,7 @@ func TestHandlerDescriptorReportsSaaSModeForExactApplication(t *testing.T) {
 	request := httptest.NewRequest(http.MethodGet, "/notification/v1/descriptor", nil)
 	request.Header.Set("X-Domainry-Service-Credential", "service-token")
 	request.Header.Set("X-Domainry-Tenant-ID", "tenant-a")
-	request.Header.Set("X-Domainry-Workspace-ID", "workspace-a")
+	request.Header.Set("X-Domainry-Tenant-ID", "tenant-a")
 	request.Header.Set("X-Domainry-Application-Key", "runtime-a")
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)

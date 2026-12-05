@@ -11,7 +11,7 @@ import (
 
 type recipientResolver map[notification.UserID]notification.Recipient
 
-func (d recipientResolver) FindRecipient(_ context.Context, _ notification.WorkspaceID, id notification.UserID) (notification.Recipient, bool, error) {
+func (d recipientResolver) FindRecipient(_ context.Context, _ notification.TenantID, id notification.UserID) (notification.Recipient, bool, error) {
 	value, found := d[id]
 	return value, found, nil
 }
@@ -21,7 +21,7 @@ type nativePushResolver struct {
 	tokens map[string]string
 }
 
-func (r nativePushResolver) FindNativePushToken(_ context.Context, _ notification.WorkspaceID, userID notification.UserID, provider string) (string, bool, error) {
+func (r nativePushResolver) FindNativePushToken(_ context.Context, _ notification.TenantID, userID notification.UserID, provider string) (string, bool, error) {
 	token, found := r.tokens[userID.String()+"/"+provider]
 	return token, found, nil
 }
@@ -38,9 +38,9 @@ func TestEngineRendersPortableSnapshotAndResolvesRecipients(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	workspace, _ := notification.NewWorkspaceID("workspace-1")
+	tenant, _ := notification.NewTenantID("tenant-1")
 	rendered, err := engine.Render(t.Context(), template.RenderRequest{
-		WorkspaceID: workspace, TemplateKey: value.Key, Recipients: []notification.UserID{"user-1"}, Variables: map[string]any{"task": "task-1"},
+		TenantID: tenant, TemplateKey: value.Key, Recipients: []notification.UserID{"user-1"}, Variables: map[string]any{"task": "task-1"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -66,9 +66,9 @@ func TestEngineResolvesFeishuCollaborationRecipientByIdentityEmail(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	workspace, _ := notification.NewWorkspaceID("workspace-1")
+	tenant, _ := notification.NewTenantID("tenant-1")
 	rendered, err := engine.Render(t.Context(), template.RenderRequest{
-		WorkspaceID: workspace, TemplateKey: value.Key, Recipients: []notification.UserID{"user-1"}, Variables: map[string]any{"task": "发送报价"},
+		TenantID: tenant, TemplateKey: value.Key, Recipients: []notification.UserID{"user-1"}, Variables: map[string]any{"task": "发送报价"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -95,13 +95,13 @@ func TestEngineResolvesNativePushTokenAtRenderTime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	workspace, _ := notification.NewWorkspaceID("workspace-1")
-	rendered, err := engine.Render(t.Context(), template.RenderRequest{WorkspaceID: workspace, TemplateKey: value.Key, Recipients: []notification.UserID{"user-1"}, Variables: map[string]any{"site": "地下機械室"}})
+	tenant, _ := notification.NewTenantID("tenant-1")
+	rendered, err := engine.Render(t.Context(), template.RenderRequest{TenantID: tenant, TemplateKey: value.Key, Recipients: []notification.UserID{"user-1"}, Variables: map[string]any{"site": "地下機械室"}})
 	if err != nil || len(rendered.Recipients) != 1 || rendered.Recipients[0] != "current-token" || rendered.Title != "安否確認" {
 		t.Fatalf("rendered=%+v err=%v", rendered, err)
 	}
 	delete(resolver.tokens, "user-1/fcm")
-	if _, err := engine.Render(t.Context(), template.RenderRequest{WorkspaceID: workspace, TemplateKey: value.Key, Recipients: []notification.UserID{"user-1"}, Variables: map[string]any{"site": "地下機械室"}}); notification.ErrorCode(err) != "backend.notification.recipient_push_target_missing" {
+	if _, err := engine.Render(t.Context(), template.RenderRequest{TenantID: tenant, TemplateKey: value.Key, Recipients: []notification.UserID{"user-1"}, Variables: map[string]any{"site": "地下機械室"}}); notification.ErrorCode(err) != "backend.notification.recipient_push_target_missing" {
 		t.Fatalf("missing target code=%q err=%v", notification.ErrorCode(err), err)
 	}
 }

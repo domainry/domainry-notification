@@ -13,7 +13,7 @@ import (
 
 type passthroughScope struct{}
 
-func (passthroughScope) Context(ctx context.Context, _ notification.WorkspaceID) context.Context {
+func (passthroughScope) Context(ctx context.Context, _ notification.TenantID) context.Context {
 	return ctx
 }
 
@@ -23,11 +23,11 @@ func (c storeClock) Now() time.Time { return c.value }
 
 type queueScopes struct{}
 
-func (*queueScopes) Register(context.Context, sqlhost.Executor, notification.WorkKind, notification.WorkspaceID, string) error {
+func (*queueScopes) Register(context.Context, sqlhost.Executor, notification.WorkKind, notification.TenantID, string) error {
 	return nil
 }
 
-func (*queueScopes) Workspaces(context.Context, sqlhost.Queryer, notification.WorkKind, int) ([]notification.WorkspaceID, error) {
+func (*queueScopes) Tenants(context.Context, sqlhost.Queryer, notification.WorkKind, int) ([]notification.TenantID, error) {
 	return nil, nil
 }
 

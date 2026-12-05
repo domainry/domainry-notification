@@ -28,7 +28,7 @@ func OptionsFromEnvironment() Options {
 		Factory: identityremote.NewFactory(identityremote.ConfigFromEnvironment()),
 		Application: identitysdk.ApplicationRef{
 
-			WorkspaceID:    identitysdk.WorkspaceID(strings.TrimSpace(os.Getenv("NOTIFICATION_IDENTITY_WORKSPACE_ID"))),
+			TenantID:       identitysdk.TenantID(strings.TrimSpace(os.Getenv("NOTIFICATION_IDENTITY_TENANT_ID"))),
 			ApplicationKey: identitysdk.ApplicationKey(strings.TrimSpace(os.Getenv("NOTIFICATION_IDENTITY_APPLICATION_KEY"))),
 		},
 	}
@@ -42,8 +42,8 @@ func Open(ctx context.Context, options Options) (identitysdk.Binding, error) {
 		return nil, fmt.Errorf("Notification SaaS requires an Identity SaaS Factory")
 	}
 	application := options.Application
-	if !application.WorkspaceID.Valid() || !application.ApplicationKey.Valid() {
-		return nil, fmt.Errorf("Notification SaaS Identity workspace and application are required")
+	if !application.TenantID.Valid() || !application.ApplicationKey.Valid() {
+		return nil, fmt.Errorf("Notification SaaS Identity tenant and application are required")
 	}
 	binding, err := options.Factory.Open(ctx, application)
 	if err != nil {

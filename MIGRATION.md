@@ -18,7 +18,7 @@ The internal SQL store must never process the same durable work concurrently.
 | semantic action resolution | internal inbox action service | resource authorization and host routing |
 | recipient delivery decisions | internal delivery policy service | identity and connector availability inputs |
 | channel-plan execution | internal delivery processor | worker scheduling and Integration Outbox dispatcher |
-| notification persistence | internal SQL adapter | database handle, dialect, workspace context and migration ledger |
+| notification persistence | internal SQL adapter | database handle, dialect, tenant context and migration ledger |
 
 ## Required host adapters
 
@@ -32,7 +32,7 @@ module:
   connector connection, but credential loading and provider payload compilation
   remain Connector responsibilities;
 - action resource authorizers keyed by `ResolvedAction.RouteParams["resource_type"]`;
-- database dialect, workspace context, clock, and existing migration ledger for
+- database dialect, tenant context, clock, and existing migration ledger for
   the internal SQL adapter.
 
 The module receives identifiers and authorized recipient sets. It must not

@@ -96,7 +96,7 @@ func (e *Engine) render(ctx context.Context, value Template, request RenderReque
 	if err != nil {
 		return Rendered{}, err
 	}
-	recipients, err := e.resolveRecipients(ctx, request.WorkspaceID, value.Channel, value.Provider, request.Recipients)
+	recipients, err := e.resolveRecipients(ctx, request.TenantID, value.Channel, value.Provider, request.Recipients)
 	if err != nil {
 		return Rendered{}, err
 	}
@@ -167,7 +167,7 @@ func (e *Engine) render(ctx context.Context, value Template, request RenderReque
 	}, nil
 }
 
-func (e *Engine) resolveRecipients(ctx context.Context, workspaceID notification.WorkspaceID, channel, provider string, values []notification.UserID) ([]string, error) {
+func (e *Engine) resolveRecipients(ctx context.Context, tenantID notification.TenantID, channel, provider string, values []notification.UserID) ([]string, error) {
 	seen, result := map[string]bool{}, []string{}
 	for _, userID := range values {
 		if userID == "" {
@@ -179,7 +179,7 @@ func (e *Engine) resolveRecipients(ctx context.Context, workspaceID notification
 			if !ok {
 				return nil, invalid("backend.notification.recipient_push_resolver_unavailable", "recipient", userID.String(), "provider", provider)
 			}
-			token, found, err := resolver.FindNativePushToken(ctx, workspaceID, userID, provider)
+			token, found, err := resolver.FindNativePushToken(ctx, tenantID, userID, provider)
 			if err != nil {
 				return nil, err
 			}
@@ -191,7 +191,7 @@ func (e *Engine) resolveRecipients(ctx context.Context, workspaceID notification
 			if e.recipients == nil {
 				return nil, invalid("backend.notification.recipient_resolver_unavailable", "recipient", userID.String())
 			}
-			recipient, found, err := e.recipients.FindRecipient(ctx, workspaceID, userID)
+			recipient, found, err := e.recipients.FindRecipient(ctx, tenantID, userID)
 			if err != nil {
 				return nil, err
 			}

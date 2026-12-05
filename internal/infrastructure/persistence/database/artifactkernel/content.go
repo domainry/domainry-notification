@@ -51,7 +51,7 @@ func (f *ContentFiles) Close() error {
 	return f.root.Close()
 }
 
-func (f *ContentFiles) PutImmutable(ctx context.Context, workspaceID, identity string, content []byte) (result sharedartifact.ContentInfo, returnErr error) {
+func (f *ContentFiles) PutImmutable(ctx context.Context, tenantID, identity string, content []byte) (result sharedartifact.ContentInfo, returnErr error) {
 	started := time.Now()
 	defer func() {
 		recordContentCall(ctx, "put_immutable", map[string]any{"content_bytes": len(content)}, result, started, returnErr)
@@ -62,7 +62,7 @@ func (f *ContentFiles) PutImmutable(ctx context.Context, workspaceID, identity s
 	if strings.TrimSpace(identity) == "" || int64(len(content)) > maxArtifactContentBytes {
 		return sharedartifact.ContentInfo{}, fmt.Errorf("shared artifact content identity or size is invalid")
 	}
-	root, err := f.workspace(workspaceID, true)
+	root, err := f.tenant(tenantID, true)
 	if err != nil {
 		return sharedartifact.ContentInfo{}, err
 	}
@@ -112,7 +112,7 @@ func (f *ContentFiles) PutImmutable(ctx context.Context, workspaceID, identity s
 	return sharedartifact.ContentInfo{Reference: reference, SHA256: hex.EncodeToString(contentDigest[:]), Size: int64(len(content))}, nil
 }
 
-func (f *ContentFiles) Open(ctx context.Context, workspaceID, reference string) (reader io.ReadCloser, returnErr error) {
+func (f *ContentFiles) Open(ctx context.Context, tenantID, reference string) (reader io.ReadCloser, returnErr error) {
 	started := time.Now()
 	defer func() {
 		telemetry.RecordDependencyCall(ctx, telemetry.DependencyCall{
@@ -126,7 +126,7 @@ func (f *ContentFiles) Open(ctx context.Context, workspaceID, reference string) 
 	if !artifactReferencePattern.MatchString(reference) {
 		return nil, fmt.Errorf("shared artifact content reference is invalid")
 	}
-	root, err := f.workspace(workspaceID, false)
+	root, err := f.tenant(tenantID, false)
 	if err != nil {
 		return nil, err
 	}
@@ -146,7 +146,7 @@ func (f *ContentFiles) Open(ctx context.Context, workspaceID, reference string) 
 	return file, nil
 }
 
-func (f *ContentFiles) Stat(ctx context.Context, workspaceID, reference string) (result sharedartifact.ContentInfo, returnErr error) {
+func (f *ContentFiles) Stat(ctx context.Context, tenantID, reference string) (result sharedartifact.ContentInfo, returnErr error) {
 	started := time.Now()
 	defer func() {
 		recordContentCall(ctx, "stat", map[string]any{"reference": reference}, result, started, returnErr)
@@ -157,7 +157,7 @@ func (f *ContentFiles) Stat(ctx context.Context, workspaceID, reference string) 
 	if !artifactReferencePattern.MatchString(reference) {
 		return sharedartifact.ContentInfo{}, fmt.Errorf("shared artifact content reference is invalid")
 	}
-	root, err := f.workspace(workspaceID, false)
+	root, err := f.tenant(tenantID, false)
 	if err != nil {
 		return sharedartifact.ContentInfo{}, err
 	}
@@ -172,7 +172,7 @@ func (f *ContentFiles) Stat(ctx context.Context, workspaceID, reference string) 
 	return info, nil
 }
 
-func (f *ContentFiles) Delete(ctx context.Context, workspaceID, reference string) (returnErr error) {
+func (f *ContentFiles) Delete(ctx context.Context, tenantID, reference string) (returnErr error) {
 	started := time.Now()
 	defer func() {
 		telemetry.RecordDependencyCall(ctx, telemetry.DependencyCall{
@@ -186,7 +186,7 @@ func (f *ContentFiles) Delete(ctx context.Context, workspaceID, reference string
 	if !artifactReferencePattern.MatchString(reference) {
 		return fmt.Errorf("shared artifact content reference is invalid")
 	}
-	root, err := f.workspace(workspaceID, false)
+	root, err := f.tenant(tenantID, false)
 	if errors.Is(err, sharedartifact.ErrContentNotFound) {
 		return nil
 	}
@@ -200,12 +200,12 @@ func (f *ContentFiles) Delete(ctx context.Context, workspaceID, reference string
 	return syncRoot(root)
 }
 
-func (f *ContentFiles) workspace(workspaceID string, create bool) (*os.Root, error) {
-	workspaceID = strings.TrimSpace(workspaceID)
-	if workspaceID == "" || len(workspaceID) > 255 || f == nil || f.root == nil {
-		return nil, fmt.Errorf("shared artifact workspace is invalid")
+func (f *ContentFiles) tenant(tenantID string, create bool) (*os.Root, error) {
+	tenantID = strings.TrimSpace(tenantID)
+	if tenantID == "" || len(tenantID) > 255 || f == nil || f.root == nil {
+		return nil, fmt.Errorf("shared artifact tenant is invalid")
 	}
-	digest := sha256.Sum256([]byte(workspaceID))
+	digest := sha256.Sum256([]byte(tenantID))
 	name := hex.EncodeToString(digest[:])
 	if create {
 		if err := f.root.Mkdir(name, 0700); err != nil && !errors.Is(err, os.ErrExist) {
@@ -217,7 +217,7 @@ func (f *ContentFiles) workspace(workspaceID string, create bool) (*os.Root, err
 		return nil, sharedartifact.ErrContentNotFound
 	}
 	if err != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 {
-		return nil, fmt.Errorf("shared artifact workspace directory is invalid")
+		return nil, fmt.Errorf("shared artifact tenant directory is invalid")
 	}
 	return f.root.OpenRoot(name)
 }

@@ -8,24 +8,24 @@ import (
 	"github.com/domainry/domainry-orm/sqlhost"
 )
 
-type WorkspaceScope interface {
-	Context(context.Context, notification.WorkspaceID) context.Context
+type TenantScope interface {
+	Context(context.Context, notification.TenantID) context.Context
 }
 type QueueScopeIndex interface {
-	Register(context.Context, sqlhost.Executor, notification.WorkKind, notification.WorkspaceID, string) error
-	Workspaces(context.Context, sqlhost.Queryer, notification.WorkKind, int) ([]notification.WorkspaceID, error)
+	Register(context.Context, sqlhost.Executor, notification.WorkKind, notification.TenantID, string) error
+	Tenants(context.Context, sqlhost.Queryer, notification.WorkKind, int) ([]notification.TenantID, error)
 }
 type Config struct {
-	SQLStore       *base.SQLStore
-	WorkspaceScope WorkspaceScope
-	QueueScopes    QueueScopeIndex
+	SQLStore    *base.SQLStore
+	TenantScope TenantScope
+	QueueScopes QueueScopeIndex
 }
 type Store struct {
 	*base.SQLStore
-	workspaceScope WorkspaceScope
-	queueScopes    QueueScopeIndex
+	tenantScope TenantScope
+	queueScopes QueueScopeIndex
 }
 
 func New(config Config) *Store {
-	return &Store{SQLStore: config.SQLStore, workspaceScope: config.WorkspaceScope, queueScopes: config.QueueScopes}
+	return &Store{SQLStore: config.SQLStore, tenantScope: config.TenantScope, queueScopes: config.QueueScopes}
 }

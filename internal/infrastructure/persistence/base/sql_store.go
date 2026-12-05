@@ -39,25 +39,25 @@ func (s *SQLStore) Insert(ctx context.Context, executor sqlhost.Executor, table 
 	return executor.ExecContext(ctx, statement, arguments...)
 }
 
-func (s *SQLStore) WorkspaceInsert(ctx context.Context, executor sqlhost.Executor, workspaceID, table string, columns []string, values ...any) (sql.Result, error) {
+func (s *SQLStore) TenantInsert(ctx context.Context, executor sqlhost.Executor, tenantID, table string, columns []string, values ...any) (sql.Result, error) {
 	if err := validateTimestampValues(columns, values); err != nil {
 		return nil, err
 	}
-	workspaceColumn := -1
+	tenantColumn := -1
 	for index, column := range columns {
-		if strings.EqualFold(strings.TrimSpace(column), query.WorkspaceIDColumn) {
-			workspaceColumn = index
+		if strings.EqualFold(strings.TrimSpace(column), query.TenantIDColumn) {
+			tenantColumn = index
 			break
 		}
 	}
-	if workspaceColumn < 0 || len(values) != len(columns) || strings.TrimSpace(fmt.Sprint(values[workspaceColumn])) != strings.TrimSpace(workspaceID) {
-		return nil, fmt.Errorf("notification workspace insert has inconsistent workspace_id")
+	if tenantColumn < 0 || len(values) != len(columns) || strings.TrimSpace(fmt.Sprint(values[tenantColumn])) != strings.TrimSpace(tenantID) {
+		return nil, fmt.Errorf("notification tenant insert has inconsistent tenant_id")
 	}
-	ownedColumns := append([]string(nil), columns[:workspaceColumn]...)
-	ownedColumns = append(ownedColumns, columns[workspaceColumn+1:]...)
-	ownedValues := append([]any(nil), values[:workspaceColumn]...)
-	ownedValues = append(ownedValues, values[workspaceColumn+1:]...)
-	statement, arguments, err := query.NewWorkspaceInsertBuilder(s.Renderer, table, workspaceID).Columns(ownedColumns...).Values(ownedValues...).Build()
+	ownedColumns := append([]string(nil), columns[:tenantColumn]...)
+	ownedColumns = append(ownedColumns, columns[tenantColumn+1:]...)
+	ownedValues := append([]any(nil), values[:tenantColumn]...)
+	ownedValues = append(ownedValues, values[tenantColumn+1:]...)
+	statement, arguments, err := query.NewTenantInsertBuilder(s.Renderer, table, tenantID).Columns(ownedColumns...).Values(ownedValues...).Build()
 	if err != nil {
 		return nil, err
 	}

@@ -16,16 +16,16 @@ import (
 type Source struct {
 	database     sqlhost.Database
 	dialect      modulehost.Dialect
-	workspaceID  string
+	tenantID     string
 	workerID     string
 	workerPrefix bool
 }
 
-func New(database sqlhost.Database, dialect modulehost.Dialect, workspaceID, workerID string, workerPrefix bool) (*Source, error) {
+func New(database sqlhost.Database, dialect modulehost.Dialect, tenantID, workerID string, workerPrefix bool) (*Source, error) {
 	if database == nil || dialect == nil || strings.TrimSpace(workerID) == "" {
 		return nil, fmt.Errorf("Notification monitoring database, dialect, and worker identity are required")
 	}
-	return &Source{database: database, dialect: dialect, workspaceID: strings.TrimSpace(workspaceID), workerID: strings.TrimSpace(workerID), workerPrefix: workerPrefix}, nil
+	return &Source{database: database, dialect: dialect, tenantID: strings.TrimSpace(tenantID), workerID: strings.TrimSpace(workerID), workerPrefix: workerPrefix}, nil
 }
 
 type tableSnapshot struct {
@@ -87,8 +87,8 @@ func (source *Source) tableSnapshot(ctx context.Context, table string, now time.
 		return query.Coalesce(query.Sum(query.CaseWhen(predicate, one).Else(zero)), query.Value(zero))
 	}
 	base := query.Predicate(nil)
-	if source.workspaceID != "" {
-		base = query.Equal("workspace_id", source.workspaceID)
+	if source.tenantID != "" {
+		base = query.Equal("tenant_id", source.tenantID)
 	}
 	builder := query.NewSelectBuilder(source.dialect, table).Projections(
 		query.Project(count(queued)), query.Project(count(retrying)), query.Project(count(live)), query.Project(count(localLive)),

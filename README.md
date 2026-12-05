@@ -23,7 +23,7 @@ composition implementations are internal.
 
 ## Host boundary
 
-The host supplies explicit ports for identity lookup, workspace authorization,
+The host supplies explicit ports for identity lookup, tenant authorization,
 clock and worker control, audit, transactions, wakeups and Connector delivery.
 Concrete Web Push, SMTP, Slack and similar delivery implementations remain
 Connector Providers. Integration outbox persistence remains owned by the host;
@@ -67,8 +67,8 @@ databases start at version 1; databases that already contain Plane's
 notification tables must verify schema compatibility before recording the
 version-1 baseline. Do not execute the base migration over an existing schema.
 
-`module.SchemaOwnership` identifies system-scoped and workspace-scoped tables
-so RLS and workspace retirement apply only where appropriate.
+`module.SchemaOwnership` identifies system-scoped and tenant-scoped tables
+so RLS and tenant retirement apply only where appropriate.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for package naming, dependency direction,
 transaction ownership, and the Integration/Connector boundary.

@@ -47,10 +47,10 @@ func (fakeDialect) Insert(table string, columns []string) string {
 }
 
 type scopeContextKey struct{}
-type fakeWorkspaceScope struct{}
+type fakeTenantScope struct{}
 
-func (fakeWorkspaceScope) Context(ctx context.Context, workspace notification.WorkspaceID) context.Context {
-	return context.WithValue(ctx, scopeContextKey{}, workspace.String())
+func (fakeTenantScope) Context(ctx context.Context, tenant notification.TenantID) context.Context {
+	return context.WithValue(ctx, scopeContextKey{}, tenant.String())
 }
 
 type fakeQueueScopes struct {
@@ -58,31 +58,31 @@ type fakeQueueScopes struct {
 	executor   sqlhost.Executor
 }
 
-func (s *fakeQueueScopes) Register(_ context.Context, executor sqlhost.Executor, kind notification.WorkKind, workspace notification.WorkspaceID, _ string) error {
-	s.registered, s.executor = kind == notification.WorkInboxEvent && workspace == "workspace-1", executor
+func (s *fakeQueueScopes) Register(_ context.Context, executor sqlhost.Executor, kind notification.WorkKind, tenant notification.TenantID, _ string) error {
+	s.registered, s.executor = kind == notification.WorkInboxEvent && tenant == "tenant-1", executor
 	return nil
 }
-func (*fakeQueueScopes) Workspaces(context.Context, sqlhost.Queryer, notification.WorkKind, int) ([]notification.WorkspaceID, error) {
+func (*fakeQueueScopes) Tenants(context.Context, sqlhost.Queryer, notification.WorkKind, int) ([]notification.TenantID, error) {
 	return nil, nil
 }
 
 func TestInsertEventUsesCallerExecutorAndHostScopeAdapters(t *testing.T) {
 	database, scopes := &fakeDatabase{}, &fakeQueueScopes{}
-	store, err := sqlstore.New(sqlstore.Config{Database: database, Dialect: fakeDialect{}, WorkspaceScope: fakeWorkspaceScope{}, QueueScopes: scopes, Clock: storeClock{}, WorkspaceID: "workspace-1"})
+	store, err := sqlstore.New(sqlstore.Config{Database: database, Dialect: fakeDialect{}, TenantScope: fakeTenantScope{}, QueueScopes: scopes, Clock: storeClock{}, TenantID: "tenant-1"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	event := inbox.Event{EventID: "event-1", WorkspaceID: "workspace-1", Source: "workflow", SourceEventID: "source-1", Status: inbox.EventQueued, UpdatedAt: "2026-09-25T00:00:00Z"}
+	event := inbox.Event{EventID: "event-1", TenantID: "tenant-1", Source: "workflow", SourceEventID: "source-1", Status: inbox.EventQueued, UpdatedAt: "2026-09-25T00:00:00Z"}
 	if err := store.InsertEvent(t.Context(), database, event); err != nil {
 		t.Fatal(err)
 	}
 	if !scopes.registered || scopes.executor != database {
 		t.Fatal("queue scope was not registered through the caller executor")
 	}
-	if database.scope != "workspace-1" || !strings.HasPrefix(database.query, `INSERT INTO "_notification_events"`) {
+	if database.scope != "tenant-1" || !strings.HasPrefix(database.query, `INSERT INTO "_notification_events"`) {
 		t.Fatalf("scope=%q query=%q", database.scope, database.query)
 	}
-	if len(database.args) != 16 || database.args[0] != "workspace-1" || database.args[1] != "event-1" || !strings.Contains(fmt.Sprint(database.args[6]), "owner_execution_id") {
+	if len(database.args) != 16 || database.args[0] != "tenant-1" || database.args[1] != "event-1" || !strings.Contains(fmt.Sprint(database.args[6]), "owner_execution_id") {
 		t.Fatalf("args=%v", database.args)
 	}
 }

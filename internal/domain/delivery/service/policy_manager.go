@@ -49,17 +49,17 @@ func (m *PolicyManager) SavePolicy(ctx context.Context, value Policy, actor stri
 	return m.store.SavePolicy(ctx, value)
 }
 
-func (m *PolicyManager) ListRecipientPreferences(ctx context.Context, workspaceID notification.WorkspaceID) ([]RecipientPreference, error) {
-	return m.store.ListRecipientPreferences(ctx, workspaceID)
+func (m *PolicyManager) ListRecipientPreferences(ctx context.Context, tenantID notification.TenantID) ([]RecipientPreference, error) {
+	return m.store.ListRecipientPreferences(ctx, tenantID)
 }
 
-func (m *PolicyManager) GetRecipientPreference(ctx context.Context, workspaceID notification.WorkspaceID, recipientID notification.UserID) (RecipientPreference, bool, error) {
-	return m.store.GetRecipientPreference(ctx, workspaceID, recipientID)
+func (m *PolicyManager) GetRecipientPreference(ctx context.Context, tenantID notification.TenantID, recipientID notification.UserID) (RecipientPreference, bool, error) {
+	return m.store.GetRecipientPreference(ctx, tenantID, recipientID)
 }
 
-func (m *PolicyManager) SaveRecipientPreference(ctx context.Context, workspaceID notification.WorkspaceID, value RecipientPreference, actor string) (RecipientPreference, error) {
+func (m *PolicyManager) SaveRecipientPreference(ctx context.Context, tenantID notification.TenantID, value RecipientPreference, actor string) (RecipientPreference, error) {
 	value.RecipientKey, actor = strings.TrimSpace(value.RecipientKey), strings.TrimSpace(actor)
-	if workspaceID == "" || value.RecipientKey == "" || actor == "" {
+	if tenantID == "" || value.RecipientKey == "" || actor == "" {
 		return RecipientPreference{}, notification.NewError(notification.ErrorInvalid, "backend.notification.preference_identity_required", nil, nil)
 	}
 	if value.EnabledChannels == nil {
@@ -67,11 +67,11 @@ func (m *PolicyManager) SaveRecipientPreference(ctx context.Context, workspaceID
 	}
 	value.MutedTemplateKeys = uniqueStrings(value.MutedTemplateKeys)
 	value.UpdatedBy, value.UpdatedAt = actor, notification.Timestamp(m.clock.Now())
-	return m.store.SaveRecipientPreference(ctx, workspaceID, value)
+	return m.store.SaveRecipientPreference(ctx, tenantID, value)
 }
 
 func (m *PolicyManager) EvaluateDelivery(ctx context.Context, evaluation Evaluation) (Decision, error) {
-	if evaluation.WorkspaceID == "" || strings.TrimSpace(evaluation.TemplateKey) == "" || strings.TrimSpace(evaluation.Channel) == "" {
+	if evaluation.TenantID == "" || strings.TrimSpace(evaluation.TemplateKey) == "" || strings.TrimSpace(evaluation.Channel) == "" {
 		return Decision{}, notification.NewError(notification.ErrorInvalid, "backend.notification.delivery_evaluation_invalid", nil, nil)
 	}
 	recipients := uniqueUsers(evaluation.Recipients)
@@ -85,7 +85,7 @@ func (m *PolicyManager) EvaluateDelivery(ctx context.Context, evaluation Evaluat
 	now := m.clock.Now().UTC()
 	reservations := make([]Reservation, 0, len(recipients))
 	for _, recipient := range recipients {
-		preference, found, err := m.store.GetRecipientPreference(ctx, evaluation.WorkspaceID, recipient)
+		preference, found, err := m.store.GetRecipientPreference(ctx, evaluation.TenantID, recipient)
 		if err != nil {
 			return Decision{}, err
 		}
@@ -106,12 +106,12 @@ func (m *PolicyManager) EvaluateDelivery(ctx context.Context, evaluation Evaluat
 		if reservationKey == "" {
 			reservationKey = createdAt
 		}
-		identity := strings.Join([]string{evaluation.WorkspaceID.String(), recipient.String(), evaluation.TemplateKey, evaluation.Channel, evaluation.DedupeKey, reservationKey}, "\x00")
+		identity := strings.Join([]string{evaluation.TenantID.String(), recipient.String(), evaluation.TemplateKey, evaluation.Channel, evaluation.DedupeKey, reservationKey}, "\x00")
 		sum := sha256.Sum256([]byte(identity))
 		reservations = append(reservations, Reservation{ReservationKey: hex.EncodeToString(sum[:]), RecipientKey: recipient, TemplateKey: evaluation.TemplateKey,
 			Channel: evaluation.Channel, DedupeKey: evaluation.DedupeKey, CreatedAt: createdAt})
 	}
-	if err := m.store.ReserveBatch(ctx, evaluation.WorkspaceID, reservations, policy.MaxPerRecipientPerHour, policy.DedupeWindowSeconds); err != nil {
+	if err := m.store.ReserveBatch(ctx, evaluation.TenantID, reservations, policy.MaxPerRecipientPerHour, policy.DedupeWindowSeconds); err != nil {
 		if errors.Is(err, ErrFrequencyExceeded) {
 			return Decision{}, notification.NewError(notification.ErrorConflict, "backend.notification.delivery_frequency_exceeded", err, nil)
 		}

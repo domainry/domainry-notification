@@ -3,9 +3,9 @@ package model
 // Work identifies durable notification work. A wakeup is only an acceleration
 // hint; persistent state remains the source of truth for recovery.
 type Work struct {
-	Kind        WorkKind
-	WorkspaceID WorkspaceID
-	TaskID      string
+	Kind     WorkKind
+	TenantID TenantID
+	TaskID   string
 }
 
 type WorkKind string

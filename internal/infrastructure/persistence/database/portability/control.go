@@ -21,13 +21,13 @@ const (
 	MigrationRoleTarget    = "target"
 
 	migrationControlPurpose = "notification_migration"
-	migrationControlKind    = "workspace_cutover"
+	migrationControlKind    = "tenant_cutover"
 	migrationControlActor   = "notification"
-	migrationControlReason  = "notification workspace migration"
+	migrationControlReason  = "notification tenant migration"
 )
 
 type MigrationControl struct {
-	WorkspaceID       string `json:"workspace_id"`
+	TenantID          string `json:"tenant_id"`
 	MigrationID       string `json:"migration_id"`
 	Role              string `json:"role"`
 	State             string `json:"state"`
@@ -47,13 +47,13 @@ type migrationControlReference struct {
 	ActivatedAt       int64  `json:"activated_at,omitempty"`
 }
 
-func (s *Store) MigrationStatus(ctx context.Context, workspaceID string) (MigrationControl, error) {
-	workspaceID = strings.TrimSpace(workspaceID)
-	if s == nil || s.controls == nil || workspaceID == "" {
-		return MigrationControl{}, fmt.Errorf("notification migration control store and workspace are required")
+func (s *Store) MigrationStatus(ctx context.Context, tenantID string) (MigrationControl, error) {
+	tenantID = strings.TrimSpace(tenantID)
+	if s == nil || s.controls == nil || tenantID == "" {
+		return MigrationControl{}, fmt.Errorf("notification migration control store and tenant are required")
 	}
-	result := MigrationControl{WorkspaceID: workspaceID, State: MigrationStateActive}
-	control, found, err := s.controls.GetOperationControl(ctx, migrationControlPurpose, migrationControlKind, workspaceID)
+	result := MigrationControl{TenantID: tenantID, State: MigrationStateActive}
+	control, found, err := s.controls.GetOperationControl(ctx, migrationControlPurpose, migrationControlKind, tenantID)
 	if err != nil {
 		return MigrationControl{}, fmt.Errorf("read notification migration control: %w", err)
 	}
@@ -71,16 +71,16 @@ func (s *Store) MigrationStatus(ctx context.Context, workspaceID string) (Migrat
 		result.UpdatedAt = control.UpdatedAt.UTC().Format(time.RFC3339Nano)
 		result.Revision = control.Revision
 	}
-	result.ActiveLeases, err = s.activeMigrationLeases(ctx, workspaceID)
+	result.ActiveLeases, err = s.activeMigrationLeases(ctx, tenantID)
 	return result, err
 }
 
-func (s *Store) FreezeMigration(ctx context.Context, workspaceID, migrationID string, at time.Time) (MigrationControl, error) {
-	workspaceID, migrationID = strings.TrimSpace(workspaceID), strings.TrimSpace(migrationID)
-	if s == nil || workspaceID == "" || migrationID == "" || at.IsZero() {
+func (s *Store) FreezeMigration(ctx context.Context, tenantID, migrationID string, at time.Time) (MigrationControl, error) {
+	tenantID, migrationID = strings.TrimSpace(tenantID), strings.TrimSpace(migrationID)
+	if s == nil || tenantID == "" || migrationID == "" || at.IsZero() {
 		return MigrationControl{}, fmt.Errorf("notification migration freeze command is invalid")
 	}
-	current, err := s.MigrationStatus(ctx, workspaceID)
+	current, err := s.MigrationStatus(ctx, tenantID)
 	if err != nil {
 		return MigrationControl{}, err
 	}
@@ -92,21 +92,21 @@ func (s *Store) FreezeMigration(ctx context.Context, workspaceID, migrationID st
 	}
 	atText := at.UTC().Format(time.RFC3339Nano)
 	return s.putMigrationControl(ctx, current, MigrationControl{
-		WorkspaceID: workspaceID, MigrationID: migrationID, Role: MigrationRoleSource, State: MigrationStateFrozen,
+		TenantID: tenantID, MigrationID: migrationID, Role: MigrationRoleSource, State: MigrationStateFrozen,
 		FrozenAt: atText, UpdatedAt: atText,
 	}, at)
 }
 
-func (s *Store) RecordMigrationFingerprint(ctx context.Context, workspaceID, migrationID, fingerprint string, at time.Time) (MigrationControl, error) {
-	return s.transitionMigration(ctx, workspaceID, migrationID, MigrationRoleSource, MigrationStateFrozen, MigrationRoleSource, MigrationStateFrozen, fingerprint, at)
+func (s *Store) RecordMigrationFingerprint(ctx context.Context, tenantID, migrationID, fingerprint string, at time.Time) (MigrationControl, error) {
+	return s.transitionMigration(ctx, tenantID, migrationID, MigrationRoleSource, MigrationStateFrozen, MigrationRoleSource, MigrationStateFrozen, fingerprint, at)
 }
 
-func (s *Store) RecordImportedMigration(ctx context.Context, workspaceID, migrationID, fingerprint string, at time.Time) (MigrationControl, error) {
-	workspaceID, migrationID, fingerprint = strings.TrimSpace(workspaceID), strings.TrimSpace(migrationID), strings.TrimSpace(fingerprint)
-	if workspaceID == "" || migrationID == "" || fingerprint == "" || at.IsZero() {
+func (s *Store) RecordImportedMigration(ctx context.Context, tenantID, migrationID, fingerprint string, at time.Time) (MigrationControl, error) {
+	tenantID, migrationID, fingerprint = strings.TrimSpace(tenantID), strings.TrimSpace(migrationID), strings.TrimSpace(fingerprint)
+	if tenantID == "" || migrationID == "" || fingerprint == "" || at.IsZero() {
 		return MigrationControl{}, fmt.Errorf("notification imported migration command is invalid")
 	}
-	current, err := s.MigrationStatus(ctx, workspaceID)
+	current, err := s.MigrationStatus(ctx, tenantID)
 	if err != nil {
 		return MigrationControl{}, err
 	}
@@ -115,25 +115,25 @@ func (s *Store) RecordImportedMigration(ctx context.Context, workspaceID, migrat
 	}
 	atText := at.UTC().Format(time.RFC3339Nano)
 	return s.putMigrationControl(ctx, current, MigrationControl{
-		WorkspaceID: workspaceID, MigrationID: migrationID, Role: MigrationRoleTarget, State: MigrationStateImported,
+		TenantID: tenantID, MigrationID: migrationID, Role: MigrationRoleTarget, State: MigrationStateImported,
 		BundleFingerprint: fingerprint, FrozenAt: atText, UpdatedAt: atText,
 	}, at)
 }
 
-func (s *Store) ActivateMigration(ctx context.Context, workspaceID, migrationID, fingerprint string, at time.Time) (MigrationControl, error) {
-	return s.transitionMigration(ctx, workspaceID, migrationID, MigrationRoleTarget, MigrationStateImported, MigrationRoleTarget, MigrationStateCutover, fingerprint, at)
+func (s *Store) ActivateMigration(ctx context.Context, tenantID, migrationID, fingerprint string, at time.Time) (MigrationControl, error) {
+	return s.transitionMigration(ctx, tenantID, migrationID, MigrationRoleTarget, MigrationStateImported, MigrationRoleTarget, MigrationStateCutover, fingerprint, at)
 }
 
-func (s *Store) RollbackMigration(ctx context.Context, workspaceID, migrationID, fingerprint string, at time.Time) (MigrationControl, error) {
-	return s.transitionMigration(ctx, workspaceID, migrationID, MigrationRoleSource, MigrationStateFrozen, MigrationRoleSource, MigrationStateActive, fingerprint, at)
+func (s *Store) RollbackMigration(ctx context.Context, tenantID, migrationID, fingerprint string, at time.Time) (MigrationControl, error) {
+	return s.transitionMigration(ctx, tenantID, migrationID, MigrationRoleSource, MigrationStateFrozen, MigrationRoleSource, MigrationStateActive, fingerprint, at)
 }
 
-func (s *Store) transitionMigration(ctx context.Context, workspaceID, migrationID, fromRole, fromState, toRole, toState, fingerprint string, at time.Time) (MigrationControl, error) {
-	workspaceID, migrationID, fingerprint = strings.TrimSpace(workspaceID), strings.TrimSpace(migrationID), strings.TrimSpace(fingerprint)
-	if s == nil || workspaceID == "" || migrationID == "" || fingerprint == "" || at.IsZero() {
+func (s *Store) transitionMigration(ctx context.Context, tenantID, migrationID, fromRole, fromState, toRole, toState, fingerprint string, at time.Time) (MigrationControl, error) {
+	tenantID, migrationID, fingerprint = strings.TrimSpace(tenantID), strings.TrimSpace(migrationID), strings.TrimSpace(fingerprint)
+	if s == nil || tenantID == "" || migrationID == "" || fingerprint == "" || at.IsZero() {
 		return MigrationControl{}, fmt.Errorf("notification migration transition is invalid")
 	}
-	current, err := s.MigrationStatus(ctx, workspaceID)
+	current, err := s.MigrationStatus(ctx, tenantID)
 	if err != nil {
 		return MigrationControl{}, err
 	}
@@ -163,7 +163,7 @@ func (s *Store) putMigrationControl(ctx context.Context, current, next Migration
 	changed, err := s.controls.PutOperationControl(ctx, modulehost.OperationControl{
 		SystemPurpose: migrationControlPurpose,
 		Kind:          migrationControlKind,
-		Owner:         next.WorkspaceID,
+		Owner:         next.TenantID,
 		State:         next.State,
 		Reason:        migrationControlReason,
 		Reference:     string(reference),
@@ -177,7 +177,7 @@ func (s *Store) putMigrationControl(ctx context.Context, current, next Migration
 	if !changed {
 		return MigrationControl{}, fmt.Errorf("notification migration transition conflict")
 	}
-	return s.MigrationStatus(ctx, next.WorkspaceID)
+	return s.MigrationStatus(ctx, next.TenantID)
 }
 
 func migrationTimestampMillis(value string) int64 {
@@ -195,15 +195,15 @@ func migrationTimestampText(value int64) string {
 	return time.UnixMilli(value).UTC().Format(time.RFC3339Nano)
 }
 
-func (s *Store) activeMigrationLeases(ctx context.Context, workspaceID string) (int, error) {
+func (s *Store) activeMigrationLeases(ctx context.Context, tenantID string) (int, error) {
 	total := 0
 	for _, table := range []string{"_notification_events", "_notification_deliveries"} {
-		queryValue, args, err := query.NewWorkspaceSelectBuilder(s.Renderer, table, workspaceID).Projections(query.Project(query.CountAll())).Where(query.NotEqual("lease_owner", "")).Build()
+		queryValue, args, err := query.NewTenantSelectBuilder(s.Renderer, table, tenantID).Projections(query.Project(query.CountAll())).Where(query.NotEqual("lease_owner", "")).Build()
 		if err != nil {
 			return 0, err
 		}
 		var count int
-		if err := s.Database.QueryRowContext(s.workspaceScope.Context(ctx, notification.WorkspaceID(workspaceID)), queryValue, args...).Scan(&count); err != nil {
+		if err := s.Database.QueryRowContext(s.tenantScope.Context(ctx, notification.TenantID(tenantID)), queryValue, args...).Scan(&count); err != nil {
 			return 0, fmt.Errorf("count notification migration leases in %s: %w", table, err)
 		}
 		total += count

@@ -28,7 +28,7 @@ func (s moduleSystemMigration) Status(ctx context.Context) (contract.Notificatio
 	if s.b == nil || s.b.store == nil {
 		return contract.NotificationMigrationStatus{}, &notificationsdk.Error{Class: notificationsdk.ErrorClassUnavailable, Code: "notification.system_migration_unavailable"}
 	}
-	status, err := s.b.store.MigrationStatus(ctx, s.b.application.WorkspaceID)
+	status, err := s.b.store.MigrationStatus(ctx, s.b.application.TenantID)
 	if err != nil {
 		return contract.NotificationMigrationStatus{}, err
 	}
@@ -41,7 +41,7 @@ func (s moduleSystemMigration) Freeze(ctx context.Context, command contract.Noti
 	}
 	s.b.migrationMu.Lock()
 	defer s.b.migrationMu.Unlock()
-	status, err := s.b.store.FreezeMigration(ctx, s.b.application.WorkspaceID, command.MigrationID, command.At)
+	status, err := s.b.store.FreezeMigration(ctx, s.b.application.TenantID, command.MigrationID, command.At)
 	if err != nil {
 		return contract.NotificationMigrationStatus{}, err
 	}
@@ -52,8 +52,8 @@ func (s moduleSystemMigration) Export(ctx context.Context) (contract.Notificatio
 	if s.b == nil || s.b.store == nil {
 		return contract.NotificationPortableExport{}, &notificationsdk.Error{Class: notificationsdk.ErrorClassUnavailable, Code: "notification.system_migration_unavailable"}
 	}
-	scope := sqlstore.PortableScope{WorkspaceID: s.b.application.WorkspaceID, ApplicationKey: s.b.application.ApplicationKey}
-	status, err := s.b.store.MigrationStatus(ctx, s.b.application.WorkspaceID)
+	scope := sqlstore.PortableScope{TenantID: s.b.application.TenantID, ApplicationKey: s.b.application.ApplicationKey}
+	status, err := s.b.store.MigrationStatus(ctx, s.b.application.TenantID)
 	if err != nil {
 		return contract.NotificationPortableExport{}, err
 	}
@@ -64,7 +64,7 @@ func (s moduleSystemMigration) Export(ctx context.Context) (contract.Notificatio
 	if err != nil {
 		return contract.NotificationPortableExport{}, err
 	}
-	if _, err := s.b.store.RecordMigrationFingerprint(ctx, s.b.application.WorkspaceID, status.MigrationID, bundle.Fingerprint, s.b.clock.Now()); err != nil {
+	if _, err := s.b.store.RecordMigrationFingerprint(ctx, s.b.application.TenantID, status.MigrationID, bundle.Fingerprint, s.b.clock.Now()); err != nil {
 		return contract.NotificationPortableExport{}, err
 	}
 	convertedBundle, err := convert[contract.NotificationPortableBundle](bundle)
@@ -84,8 +84,8 @@ func (s moduleSystemMigration) Import(ctx context.Context, bundle contract.Notif
 	}
 	s.b.migrationMu.Lock()
 	defer s.b.migrationMu.Unlock()
-	scope := sqlstore.PortableScope{WorkspaceID: s.b.application.WorkspaceID, ApplicationKey: s.b.application.ApplicationKey}
-	status, err := s.b.store.MigrationStatus(ctx, s.b.application.WorkspaceID)
+	scope := sqlstore.PortableScope{TenantID: s.b.application.TenantID, ApplicationKey: s.b.application.ApplicationKey}
+	status, err := s.b.store.MigrationStatus(ctx, s.b.application.TenantID)
 	if err != nil {
 		return contract.NotificationPortableImportReceipt{}, err
 	}
@@ -100,7 +100,7 @@ func (s moduleSystemMigration) Import(ctx context.Context, bundle contract.Notif
 	if err != nil {
 		return contract.NotificationPortableImportReceipt{}, err
 	}
-	if _, err := s.b.store.RecordImportedMigration(ctx, s.b.application.WorkspaceID, bundle.MigrationID, bundle.Fingerprint, s.b.clock.Now()); err != nil {
+	if _, err := s.b.store.RecordImportedMigration(ctx, s.b.application.TenantID, bundle.MigrationID, bundle.Fingerprint, s.b.clock.Now()); err != nil {
 		return contract.NotificationPortableImportReceipt{}, err
 	}
 	return convert[contract.NotificationPortableImportReceipt](receipt)
@@ -112,7 +112,7 @@ func (s moduleSystemMigration) Activate(ctx context.Context, command contract.No
 	}
 	s.b.migrationMu.Lock()
 	defer s.b.migrationMu.Unlock()
-	status, err := s.b.store.ActivateMigration(ctx, s.b.application.WorkspaceID, command.MigrationID, command.BundleFingerprint, command.At)
+	status, err := s.b.store.ActivateMigration(ctx, s.b.application.TenantID, command.MigrationID, command.BundleFingerprint, command.At)
 	if err != nil {
 		return contract.NotificationMigrationStatus{}, err
 	}
@@ -125,7 +125,7 @@ func (s moduleSystemMigration) Rollback(ctx context.Context, command contract.No
 	}
 	s.b.migrationMu.Lock()
 	defer s.b.migrationMu.Unlock()
-	status, err := s.b.store.RollbackMigration(ctx, s.b.application.WorkspaceID, command.MigrationID, command.BundleFingerprint, command.At)
+	status, err := s.b.store.RollbackMigration(ctx, s.b.application.TenantID, command.MigrationID, command.BundleFingerprint, command.At)
 	if err != nil {
 		return contract.NotificationMigrationStatus{}, err
 	}
@@ -166,14 +166,14 @@ func (s moduleSystemRetention) ProcessBatch(ctx context.Context, request contrac
 	return s.b.store.ProcessRetentionBatch(ctx, request)
 }
 
-func (s moduleSystemAlerts) GetAlertGroup(ctx context.Context, workspaceID, recipientUserID, groupKey string) (contract.NotificationAlertGroup, bool, error) {
+func (s moduleSystemAlerts) GetAlertGroup(ctx context.Context, tenantID, recipientUserID, groupKey string) (contract.NotificationAlertGroup, bool, error) {
 	if s.b == nil || s.b.store == nil {
 		return contract.NotificationAlertGroup{}, false, &notificationsdk.Error{Class: notificationsdk.ErrorClassUnavailable, Code: "notification.system_alerts_unavailable"}
 	}
-	if strings.TrimSpace(workspaceID) != s.b.application.WorkspaceID || strings.TrimSpace(recipientUserID) == "" || strings.TrimSpace(groupKey) == "" {
+	if strings.TrimSpace(tenantID) != s.b.application.TenantID || strings.TrimSpace(recipientUserID) == "" || strings.TrimSpace(groupKey) == "" {
 		return contract.NotificationAlertGroup{}, false, &notificationsdk.Error{Class: notificationsdk.ErrorClassForbidden, Code: "notification.application_scope_mismatch"}
 	}
-	value, found, err := s.b.store.GetAlertGroup(ctx, notification.WorkspaceID(workspaceID), notification.UserID(recipientUserID), groupKey)
+	value, found, err := s.b.store.GetAlertGroup(ctx, notification.TenantID(tenantID), notification.UserID(recipientUserID), groupKey)
 	if err != nil || !found {
 		return contract.NotificationAlertGroup{}, found, moduleError(err)
 	}
@@ -181,19 +181,19 @@ func (s moduleSystemAlerts) GetAlertGroup(ctx context.Context, workspaceID, reci
 	return converted, true, err
 }
 
-func (s moduleSystemSubjects) PreviewSubject(ctx context.Context, workspaceID, subjectID string) (json.RawMessage, error) {
+func (s moduleSystemSubjects) PreviewSubject(ctx context.Context, tenantID, subjectID string) (json.RawMessage, error) {
 	if s.b == nil || s.b.store == nil {
 		return nil, &notificationsdk.Error{Class: notificationsdk.ErrorClassUnavailable, Code: "notification.system_subjects_unavailable"}
 	}
-	return s.b.store.PreviewSubject(ctx, workspaceID, subjectID)
+	return s.b.store.PreviewSubject(ctx, tenantID, subjectID)
 }
-func (s moduleSystemSubjects) ExportSubject(ctx context.Context, workspaceID, subjectID string) (json.RawMessage, error) {
+func (s moduleSystemSubjects) ExportSubject(ctx context.Context, tenantID, subjectID string) (json.RawMessage, error) {
 	if s.b == nil || s.b.store == nil {
 		return nil, &notificationsdk.Error{Class: notificationsdk.ErrorClassUnavailable, Code: "notification.system_subjects_unavailable"}
 	}
-	return s.b.store.ExportSubject(ctx, workspaceID, subjectID)
+	return s.b.store.ExportSubject(ctx, tenantID, subjectID)
 }
-func (s moduleSystemSubjects) EraseSubject(ctx context.Context, workspaceID, subjectID string, holds json.RawMessage) (json.RawMessage, error) {
+func (s moduleSystemSubjects) EraseSubject(ctx context.Context, tenantID, subjectID string, holds json.RawMessage) (json.RawMessage, error) {
 	release, err := s.b.beginMigrationSensitiveWrite(ctx)
 	if err != nil {
 		return nil, err
@@ -202,7 +202,7 @@ func (s moduleSystemSubjects) EraseSubject(ctx context.Context, workspaceID, sub
 	if s.b == nil || s.b.store == nil {
 		return nil, &notificationsdk.Error{Class: notificationsdk.ErrorClassUnavailable, Code: "notification.system_subjects_unavailable"}
 	}
-	return s.b.store.EraseSubject(ctx, workspaceID, subjectID, holds)
+	return s.b.store.EraseSubject(ctx, tenantID, subjectID, holds)
 }
 
 func (s moduleSystemTemplates) SyncPublished(ctx context.Context, values []contract.NotificationTemplate) error {
@@ -340,7 +340,7 @@ func (s moduleTemplates) Preview(ctx context.Context, a notificationsdk.UserAuth
 	for i := range recipients {
 		ids[i] = notification.UserID(recipients[i])
 	}
-	value, err := s.b.templates.Preview(ctx, notification.WorkspaceID(p.WorkspaceID), key, locale, ids, variables)
+	value, err := s.b.templates.Preview(ctx, notification.TenantID(p.TenantID), key, locale, ids, variables)
 	if err != nil {
 		return contract.RenderedNotification{}, moduleError(err)
 	}
@@ -359,7 +359,7 @@ func (s moduleTemplates) PreviewTemplate(ctx context.Context, a notificationsdk.
 	for i := range recipients {
 		ids[i] = notification.UserID(recipients[i])
 	}
-	value, err := s.b.templates.PreviewTemplate(ctx, notification.WorkspaceID(p.WorkspaceID), source, locale, ids, variables)
+	value, err := s.b.templates.PreviewTemplate(ctx, notification.TenantID(p.TenantID), source, locale, ids, variables)
 	if err != nil {
 		return contract.RenderedNotification{}, moduleError(err)
 	}
@@ -477,7 +477,7 @@ func (s moduleDelivery) ListRecipientPreferences(ctx context.Context, a notifica
 	if err != nil {
 		return nil, err
 	}
-	values, err := s.b.policy.ListRecipientPreferences(ctx, notification.WorkspaceID(p.WorkspaceID))
+	values, err := s.b.policy.ListRecipientPreferences(ctx, notification.TenantID(p.TenantID))
 	if err != nil {
 		return nil, moduleError(err)
 	}
@@ -500,7 +500,7 @@ func (s moduleDelivery) SaveRecipientPreference(ctx context.Context, a notificat
 	if strings.TrimSpace(source.RecipientKey) == "" {
 		return contract.NotificationRecipientPreference{}, &notificationsdk.Error{Class: notificationsdk.ErrorClassBadRequest, Code: "notification.preference_identity_required"}
 	}
-	stored, err := s.b.policy.SaveRecipientPreference(ctx, notification.WorkspaceID(p.WorkspaceID), source, p.UserID)
+	stored, err := s.b.policy.SaveRecipientPreference(ctx, notification.TenantID(p.TenantID), source, p.UserID)
 	if err != nil {
 		return contract.NotificationRecipientPreference{}, moduleError(err)
 	}
@@ -514,7 +514,7 @@ func (s moduleDelivery) Metrics(ctx context.Context, a notificationsdk.UserAutho
 	if s.b.metrics == nil {
 		return contract.NotificationDeliveryMetrics{}, &notificationsdk.Error{Class: notificationsdk.ErrorClassUnavailable, Code: "notification.delivery_metrics_unavailable"}
 	}
-	return s.b.metrics.Metrics(ctx, p.WorkspaceID, since)
+	return s.b.metrics.Metrics(ctx, p.TenantID, since)
 }
 
 type moduleAdministration struct{ b *binding }
@@ -530,7 +530,7 @@ func (s moduleAdministration) InboxGovernanceMetrics(ctx context.Context, a noti
 	if err != nil {
 		return contract.NotificationInboxGovernanceMetrics{}, err
 	}
-	value, err := s.b.mailbox.GovernanceMetrics(ctx, notification.WorkspaceID(p.WorkspaceID), since)
+	value, err := s.b.mailbox.GovernanceMetrics(ctx, notification.TenantID(p.TenantID), since)
 	if err != nil {
 		return contract.NotificationInboxGovernanceMetrics{}, moduleError(err)
 	}
@@ -548,7 +548,7 @@ func (s moduleAdministration) ListDeadLetters(ctx context.Context, a notificatio
 	if limit < 1 || limit > 100 || len(cursor) > 256 {
 		return contract.NotificationDeadLetterPage{}, &notificationsdk.Error{Class: notificationsdk.ErrorClassBadRequest, Code: "notification.dead_letter_query_invalid"}
 	}
-	items, next, err := s.b.store.ListDeadLetters(ctx, notification.WorkspaceID(p.WorkspaceID), cursor, limit)
+	items, next, err := s.b.store.ListDeadLetters(ctx, notification.TenantID(p.TenantID), cursor, limit)
 	if err != nil {
 		return contract.NotificationDeadLetterPage{}, moduleError(err)
 	}
@@ -576,7 +576,7 @@ func (s moduleAdministration) RedriveDeadLetter(ctx context.Context, a notificat
 	}
 	defer release()
 	queuedAt := notification.Timestamp(s.b.clock.Now().UTC())
-	changed, found, err := s.b.store.RedriveDeadLetter(ctx, notification.WorkspaceID(p.WorkspaceID), eventID, queuedAt)
+	changed, found, err := s.b.store.RedriveDeadLetter(ctx, notification.TenantID(p.TenantID), eventID, queuedAt)
 	if err != nil {
 		return contract.NotificationDeadLetterRedrive{}, moduleError(err)
 	}
@@ -587,7 +587,7 @@ func (s moduleAdministration) RedriveDeadLetter(ctx context.Context, a notificat
 		return contract.NotificationDeadLetterRedrive{}, &notificationsdk.Error{Class: notificationsdk.ErrorClassConflict, Code: "notification.dead_letter_not_failed"}
 	}
 	if s.b.workNotifier != nil {
-		s.b.workNotifier.Notify(ctx, modulehost.WorkLocator{Kind: string(notification.WorkInboxEvent), WorkspaceID: p.WorkspaceID, TaskID: eventID})
+		s.b.workNotifier.Notify(ctx, modulehost.WorkLocator{Kind: string(notification.WorkInboxEvent), TenantID: p.TenantID, TaskID: eventID})
 	}
 	return contract.NotificationDeadLetterRedrive{EventID: eventID, QueuedAt: queuedAt}, nil
 }
@@ -627,7 +627,7 @@ func (s moduleWorkers) ProcessInboxEvent(ctx context.Context, locator notificati
 		return false, err
 	}
 	defer release()
-	return s.b.inboxProcessor.Process(ctx, notification.WorkspaceID(locator.WorkspaceID), locator.TaskID)
+	return s.b.inboxProcessor.Process(ctx, notification.TenantID(locator.TenantID), locator.TaskID)
 }
 func (s moduleWorkers) ProcessDueChannelPlans(ctx context.Context, limit int) (int, error) {
 	release, err := s.b.beginMigrationSensitiveWrite(ctx)
@@ -643,7 +643,7 @@ func (s moduleWorkers) ProcessChannelPlan(ctx context.Context, locator notificat
 		return false, err
 	}
 	defer release()
-	return s.b.deliveryProcessor.Process(ctx, notification.WorkspaceID(locator.WorkspaceID), locator.TaskID)
+	return s.b.deliveryProcessor.Process(ctx, notification.TenantID(locator.TenantID), locator.TaskID)
 }
 func (b *binding) RefreshPublished(ctx context.Context) error {
 	return b.templates.RefreshPublished(ctx)

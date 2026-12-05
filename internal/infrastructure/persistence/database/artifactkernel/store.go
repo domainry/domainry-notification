@@ -43,7 +43,7 @@ func (s Store) Register(ctx context.Context, value sharedartifact.Artifact) (sha
 	if err := validateArtifact(value); err != nil {
 		return sharedartifact.Artifact{}, false, err
 	}
-	statement, arguments, err := query.NewWorkspaceInsertBuilder(s.renderer, artifactTable, value.WorkspaceID).
+	statement, arguments, err := query.NewTenantInsertBuilder(s.renderer, artifactTable, value.TenantID).
 		Columns(artifactInsertColumns()...).Values(artifactInsertValues(value)...).Build()
 	if err != nil {
 		return sharedartifact.Artifact{}, false, err
@@ -51,7 +51,7 @@ func (s Store) Register(ctx context.Context, value sharedartifact.Artifact) (sha
 	if _, err = s.executor(ctx).ExecContext(ctx, statement, arguments...); err == nil {
 		return value, true, nil
 	}
-	existing, found, readErr := s.find(ctx, value.WorkspaceID, query.And(query.Equal("owner", value.Owner), query.Equal("kind", value.Kind), query.Equal("idempotency_key", value.IdempotencyKey)))
+	existing, found, readErr := s.find(ctx, value.TenantID, query.And(query.Equal("owner", value.Owner), query.Equal("kind", value.Kind), query.Equal("idempotency_key", value.IdempotencyKey)))
 	if readErr != nil {
 		return sharedartifact.Artifact{}, false, readErr
 	}
@@ -61,28 +61,28 @@ func (s Store) Register(ctx context.Context, value sharedartifact.Artifact) (sha
 	return existing, false, nil
 }
 
-func (s Store) ByID(ctx context.Context, workspaceID, id string) (sharedartifact.Artifact, bool, error) {
-	return s.find(ctx, workspaceID, query.Equal("artifact_id", strings.TrimSpace(id)))
+func (s Store) ByID(ctx context.Context, tenantID, id string) (sharedartifact.Artifact, bool, error) {
+	return s.find(ctx, tenantID, query.Equal("artifact_id", strings.TrimSpace(id)))
 }
 
-func (s Store) ByIdempotency(ctx context.Context, workspaceID, owner, kind, idempotencyKey string) (sharedartifact.Artifact, bool, error) {
-	return s.find(ctx, workspaceID, query.And(
+func (s Store) ByIdempotency(ctx context.Context, tenantID, owner, kind, idempotencyKey string) (sharedartifact.Artifact, bool, error) {
+	return s.find(ctx, tenantID, query.And(
 		query.Equal("owner", strings.TrimSpace(owner)),
 		query.Equal("kind", strings.TrimSpace(kind)),
 		query.Equal("idempotency_key", strings.TrimSpace(idempotencyKey)),
 	))
 }
 
-func (s Store) ByDownloadTokenHash(ctx context.Context, workspaceID, token string) (sharedartifact.Artifact, bool, error) {
-	return s.find(ctx, workspaceID, query.Equal("download_token_sha256", strings.TrimSpace(token)))
+func (s Store) ByDownloadTokenHash(ctx context.Context, tenantID, token string) (sharedartifact.Artifact, bool, error) {
+	return s.find(ctx, tenantID, query.Equal("download_token_sha256", strings.TrimSpace(token)))
 }
 
-func (s Store) Transition(ctx context.Context, workspaceID, id string, expected, next sharedartifact.Status, scan sharedartifact.ScanStatus, at time.Time) (bool, error) {
-	workspaceID, err := normalizeWorkspace(workspaceID)
+func (s Store) Transition(ctx context.Context, tenantID, id string, expected, next sharedartifact.Status, scan sharedartifact.ScanStatus, at time.Time) (bool, error) {
+	tenantID, err := normalizeTenant(tenantID)
 	if err != nil || strings.TrimSpace(id) == "" || !validStatus(expected) || !validStatus(next) || !validScan(scan) || at.IsZero() {
 		return false, fmt.Errorf("artifact transition is invalid")
 	}
-	statement, arguments, err := query.NewWorkspaceUpdateBuilder(s.renderer, artifactTable, workspaceID).
+	statement, arguments, err := query.NewTenantUpdateBuilder(s.renderer, artifactTable, tenantID).
 		Set("status", string(next)).Set("scan_status", string(scan)).Set("updated_at", at.UTC().UnixMilli()).
 		Where(query.And(query.Equal("artifact_id", strings.TrimSpace(id)), query.Equal("status", string(expected)))).Build()
 	if err != nil {
@@ -101,12 +101,12 @@ func (s Store) Bind(ctx context.Context, value sharedartifact.Binding) (sharedar
 	if err := validateBinding(value); err != nil {
 		return sharedartifact.Binding{}, false, err
 	}
-	if _, found, err := s.ByID(ctx, value.WorkspaceID, value.ArtifactID); err != nil {
+	if _, found, err := s.ByID(ctx, value.TenantID, value.ArtifactID); err != nil {
 		return sharedartifact.Binding{}, false, err
 	} else if !found {
 		return sharedartifact.Binding{}, false, fmt.Errorf("artifact binding references an unknown artifact")
 	}
-	statement, arguments, err := query.NewWorkspaceInsertBuilder(s.renderer, bindingTable, value.WorkspaceID).
+	statement, arguments, err := query.NewTenantInsertBuilder(s.renderer, bindingTable, value.TenantID).
 		Columns(bindingColumns()[1:]...).Values(bindingValues(value)[1:]...).Build()
 	if err != nil {
 		return sharedartifact.Binding{}, false, err
@@ -124,12 +124,12 @@ func (s Store) Bind(ctx context.Context, value sharedartifact.Binding) (sharedar
 	return existing, false, nil
 }
 
-func (s Store) Bindings(ctx context.Context, workspaceID, artifactID string) ([]sharedartifact.Binding, error) {
-	workspaceID, err := normalizeWorkspace(workspaceID)
+func (s Store) Bindings(ctx context.Context, tenantID, artifactID string) ([]sharedartifact.Binding, error) {
+	tenantID, err := normalizeTenant(tenantID)
 	if err != nil {
 		return nil, err
 	}
-	statement, arguments, err := query.NewWorkspaceSelectBuilder(s.renderer, bindingTable, workspaceID).
+	statement, arguments, err := query.NewTenantSelectBuilder(s.renderer, bindingTable, tenantID).
 		Columns(bindingColumns()...).Where(query.Equal("artifact_id", strings.TrimSpace(artifactID))).
 		OrderBy(query.Ascending("created_at"), query.Ascending("artifact_id"), query.Ascending("owner"), query.Ascending("kind"), query.Ascending("resource_type"), query.Ascending("resource_id"), query.Ascending("field_key")).Build()
 	if err != nil {
@@ -151,12 +151,12 @@ func (s Store) Bindings(ctx context.Context, workspaceID, artifactID string) ([]
 	return result, rows.Err()
 }
 
-func (s Store) find(ctx context.Context, workspaceID string, predicate query.Predicate) (sharedartifact.Artifact, bool, error) {
-	workspaceID, err := normalizeWorkspace(workspaceID)
+func (s Store) find(ctx context.Context, tenantID string, predicate query.Predicate) (sharedartifact.Artifact, bool, error) {
+	tenantID, err := normalizeTenant(tenantID)
 	if err != nil {
 		return sharedartifact.Artifact{}, false, err
 	}
-	statement, arguments, err := query.NewWorkspaceSelectBuilder(s.renderer, artifactTable, workspaceID).
+	statement, arguments, err := query.NewTenantSelectBuilder(s.renderer, artifactTable, tenantID).
 		Columns(artifactReadColumns()...).Where(predicate).Limit(1).Build()
 	if err != nil {
 		return sharedartifact.Artifact{}, false, err
@@ -169,7 +169,7 @@ func (s Store) find(ctx context.Context, workspaceID string, predicate query.Pre
 }
 
 func (s Store) bindingByIdentity(ctx context.Context, value sharedartifact.Binding) (sharedartifact.Binding, bool, error) {
-	statement, arguments, err := query.NewWorkspaceSelectBuilder(s.renderer, bindingTable, value.WorkspaceID).
+	statement, arguments, err := query.NewTenantSelectBuilder(s.renderer, bindingTable, value.TenantID).
 		Columns(bindingColumns()...).Where(query.And(query.Equal("artifact_id", value.ArtifactID), query.Equal("owner", value.Owner), query.Equal("kind", value.Kind), query.Equal("resource_type", value.ResourceType), query.Equal("resource_id", value.ResourceID), query.Equal("field_key", value.FieldKey))).Limit(1).Build()
 	if err != nil {
 		return sharedartifact.Binding{}, false, err
@@ -182,7 +182,7 @@ func (s Store) bindingByIdentity(ctx context.Context, value sharedartifact.Bindi
 }
 
 func artifactReadColumns() []string {
-	return []string{"id", "workspace_id", "artifact_id", "owner", "kind", "idempotency_key", "created_by", "owner_org_id", "filename", "media_type", "content_sha256", "size_bytes", "storage_reference", "status", "expires_at", "scan_status", "download_token_sha256", "authorization_scope_sha256", "metadata_json", "created_at", "updated_at"}
+	return []string{"id", "tenant_id", "artifact_id", "owner", "kind", "idempotency_key", "created_by", "owner_org_id", "filename", "media_type", "content_sha256", "size_bytes", "storage_reference", "status", "expires_at", "scan_status", "download_token_sha256", "authorization_scope_sha256", "metadata_json", "created_at", "updated_at"}
 }
 
 func artifactInsertColumns() []string {
@@ -194,11 +194,11 @@ func artifactInsertValues(value sharedartifact.Artifact) []any {
 }
 
 func bindingColumns() []string {
-	return []string{"workspace_id", "artifact_id", "owner", "kind", "resource_type", "resource_id", "field_key", "metadata_json", "created_at"}
+	return []string{"tenant_id", "artifact_id", "owner", "kind", "resource_type", "resource_id", "field_key", "metadata_json", "created_at"}
 }
 
 func bindingValues(value sharedartifact.Binding) []any {
-	return []any{value.WorkspaceID, value.ArtifactID, value.Owner, value.Kind, value.ResourceType, value.ResourceID, value.FieldKey, string(value.Metadata), value.CreatedAt.UTC().UnixMilli()}
+	return []any{value.TenantID, value.ArtifactID, value.Owner, value.Kind, value.ResourceType, value.ResourceID, value.FieldKey, string(value.Metadata), value.CreatedAt.UTC().UnixMilli()}
 }
 
 type scanner interface{ Scan(...any) error }
@@ -208,7 +208,7 @@ func scanArtifact(row scanner) (sharedartifact.Artifact, error) {
 	var status, scanStatus, metadata string
 	var createdAt, updatedAt int64
 	var expiresAt sql.NullInt64
-	err := row.Scan(&value.ID, &value.WorkspaceID, &value.ArtifactID, &value.Owner, &value.Kind, &value.IdempotencyKey, &value.CreatedBy, &value.OwnerOrgID, &value.Filename, &value.MediaType, &value.ContentSHA256, &value.SizeBytes, &value.StorageReference, &status, &expiresAt, &scanStatus, &value.DownloadTokenSHA256, &value.AuthorizationScopeSHA256, &metadata, &createdAt, &updatedAt)
+	err := row.Scan(&value.ID, &value.TenantID, &value.ArtifactID, &value.Owner, &value.Kind, &value.IdempotencyKey, &value.CreatedBy, &value.OwnerOrgID, &value.Filename, &value.MediaType, &value.ContentSHA256, &value.SizeBytes, &value.StorageReference, &status, &expiresAt, &scanStatus, &value.DownloadTokenSHA256, &value.AuthorizationScopeSHA256, &metadata, &createdAt, &updatedAt)
 	if err != nil {
 		return value, err
 	}
@@ -225,7 +225,7 @@ func scanBinding(row scanner) (sharedartifact.Binding, error) {
 	var value sharedartifact.Binding
 	var metadata string
 	var createdAt int64
-	err := row.Scan(&value.WorkspaceID, &value.ArtifactID, &value.Owner, &value.Kind, &value.ResourceType, &value.ResourceID, &value.FieldKey, &metadata, &createdAt)
+	err := row.Scan(&value.TenantID, &value.ArtifactID, &value.Owner, &value.Kind, &value.ResourceType, &value.ResourceID, &value.FieldKey, &metadata, &createdAt)
 	if err != nil {
 		return value, err
 	}
@@ -235,7 +235,7 @@ func scanBinding(row scanner) (sharedartifact.Binding, error) {
 }
 
 func normalizeArtifact(value sharedartifact.Artifact) sharedartifact.Artifact {
-	value.ArtifactID, value.WorkspaceID, value.Owner, value.Kind = strings.TrimSpace(value.ArtifactID), strings.TrimSpace(value.WorkspaceID), strings.TrimSpace(value.Owner), strings.TrimSpace(value.Kind)
+	value.ArtifactID, value.TenantID, value.Owner, value.Kind = strings.TrimSpace(value.ArtifactID), strings.TrimSpace(value.TenantID), strings.TrimSpace(value.Owner), strings.TrimSpace(value.Kind)
 	value.IdempotencyKey, value.CreatedBy, value.OwnerOrgID = strings.TrimSpace(value.IdempotencyKey), strings.TrimSpace(value.CreatedBy), strings.TrimSpace(value.OwnerOrgID)
 	value.Filename, value.MediaType, value.ContentSHA256, value.StorageReference = strings.TrimSpace(value.Filename), strings.TrimSpace(value.MediaType), strings.TrimSpace(value.ContentSHA256), strings.TrimSpace(value.StorageReference)
 	value.DownloadTokenSHA256, value.AuthorizationScopeSHA256 = strings.TrimSpace(value.DownloadTokenSHA256), strings.TrimSpace(value.AuthorizationScopeSHA256)
@@ -246,7 +246,7 @@ func normalizeArtifact(value sharedartifact.Artifact) sharedartifact.Artifact {
 }
 
 func validateArtifact(value sharedartifact.Artifact) error {
-	if _, err := normalizeWorkspace(value.WorkspaceID); err != nil {
+	if _, err := normalizeTenant(value.TenantID); err != nil {
 		return err
 	}
 	if _, found := sharedartifact.RegistrationFor(value.Owner, value.Kind); !found {
@@ -259,7 +259,7 @@ func validateArtifact(value sharedartifact.Artifact) error {
 }
 
 func normalizeBinding(value sharedartifact.Binding) sharedartifact.Binding {
-	value.WorkspaceID, value.ArtifactID = strings.TrimSpace(value.WorkspaceID), strings.TrimSpace(value.ArtifactID)
+	value.TenantID, value.ArtifactID = strings.TrimSpace(value.TenantID), strings.TrimSpace(value.ArtifactID)
 	value.Owner, value.Kind, value.ResourceType, value.ResourceID, value.FieldKey = strings.TrimSpace(value.Owner), strings.TrimSpace(value.Kind), strings.TrimSpace(value.ResourceType), strings.TrimSpace(value.ResourceID), strings.TrimSpace(value.FieldKey)
 	if len(bytes.TrimSpace(value.Metadata)) == 0 {
 		value.Metadata = json.RawMessage(`{}`)
@@ -268,7 +268,7 @@ func normalizeBinding(value sharedartifact.Binding) sharedartifact.Binding {
 }
 
 func validateBinding(value sharedartifact.Binding) error {
-	if _, err := normalizeWorkspace(value.WorkspaceID); err != nil {
+	if _, err := normalizeTenant(value.TenantID); err != nil {
 		return err
 	}
 	if value.ArtifactID == "" || value.Owner == "" || !sharedartifact.BindingKindRegistered(value.Kind) || value.ResourceType == "" || value.ResourceID == "" || value.CreatedAt.IsZero() || !json.Valid(value.Metadata) {
@@ -281,10 +281,10 @@ func sameArtifact(left, right sharedartifact.Artifact) bool {
 	return left.Owner == right.Owner && left.Kind == right.Kind && left.IdempotencyKey == right.IdempotencyKey && left.CreatedBy == right.CreatedBy && left.OwnerOrgID == right.OwnerOrgID && left.Filename == right.Filename && left.MediaType == right.MediaType && left.ContentSHA256 == right.ContentSHA256 && left.SizeBytes == right.SizeBytes && left.StorageReference == right.StorageReference && left.DownloadTokenSHA256 == right.DownloadTokenSHA256 && left.AuthorizationScopeSHA256 == right.AuthorizationScopeSHA256 && left.ExpiresAt.Equal(right.ExpiresAt) && bytes.Equal(left.Metadata, right.Metadata)
 }
 
-func normalizeWorkspace(value string) (string, error) {
+func normalizeTenant(value string) (string, error) {
 	value = strings.TrimSpace(value)
 	if value == "" || len(value) > 255 {
-		return "", fmt.Errorf("artifact workspace is invalid")
+		return "", fmt.Errorf("artifact tenant is invalid")
 	}
 	return value, nil
 }
@@ -316,11 +316,11 @@ func SchemaMigrations(renderer modulehost.Dialect) ([]modulehost.SchemaMigration
 	migration := modulehost.SchemaMigration{Version: 1, Name: "shared_artifacts"}
 	tables := []*ormschema.TableBuilder{
 		ormschema.NewTableWithRequiredColumns(renderer, artifactTable, physicalArtifactID()).IfNotExists().Columns(
-			required("workspace_id", ormschema.TextKey(191)), required("artifact_id", ormschema.TextKey(255)), required("owner", ormschema.TextKey(191)), required("kind", ormschema.TextKey(191)), required("idempotency_key", ormschema.TextKey(191)), required("created_by", ormschema.TextKey(255)), ormschema.Column("owner_org_id", ormschema.TextKey(255)).NotNull().DefaultValue(""), required("filename", ormschema.Text()), required("media_type", ormschema.TextKey(255)), required("content_sha256", ormschema.TextKey(255)), required("size_bytes", ormschema.BigInt()), required("storage_reference", ormschema.Text()), required("status", ormschema.TextKey(64)), ormschema.Column("expires_at", ormschema.BigInt()), required("scan_status", ormschema.TextKey(64)), ormschema.Column("download_token_sha256", ormschema.TextKey(255)).NotNull().DefaultValue(""), ormschema.Column("authorization_scope_sha256", ormschema.TextKey(255)).NotNull().DefaultValue(""), required("metadata_json", ormschema.LongText()), required("created_at", ormschema.BigInt()), required("updated_at", ormschema.BigInt()),
-		).PrimaryKey("id").Unique("artifact_id").Unique("workspace_id", "owner", "kind", "idempotency_key").Unique("workspace_id", "owner", "kind", "storage_reference"),
+			required("tenant_id", ormschema.TextKey(191)), required("artifact_id", ormschema.TextKey(255)), required("owner", ormschema.TextKey(191)), required("kind", ormschema.TextKey(191)), required("idempotency_key", ormschema.TextKey(191)), required("created_by", ormschema.TextKey(255)), ormschema.Column("owner_org_id", ormschema.TextKey(255)).NotNull().DefaultValue(""), required("filename", ormschema.Text()), required("media_type", ormschema.TextKey(255)), required("content_sha256", ormschema.TextKey(255)), required("size_bytes", ormschema.BigInt()), required("storage_reference", ormschema.Text()), required("status", ormschema.TextKey(64)), ormschema.Column("expires_at", ormschema.BigInt()), required("scan_status", ormschema.TextKey(64)), ormschema.Column("download_token_sha256", ormschema.TextKey(255)).NotNull().DefaultValue(""), ormschema.Column("authorization_scope_sha256", ormschema.TextKey(255)).NotNull().DefaultValue(""), required("metadata_json", ormschema.LongText()), required("created_at", ormschema.BigInt()), required("updated_at", ormschema.BigInt()),
+		).PrimaryKey("id").Unique("artifact_id").Unique("tenant_id", "owner", "kind", "idempotency_key").Unique("tenant_id", "owner", "kind", "storage_reference"),
 		ormschema.NewTableWithRequiredColumns(renderer, bindingTable, physicalArtifactID()).IfNotExists().Columns(
-			required("workspace_id", ormschema.TextKey(191)), required("artifact_id", ormschema.TextKey(255)), required("owner", ormschema.TextKey(191)), required("kind", ormschema.TextKey(191)), required("resource_type", ormschema.TextKey(191)), required("resource_id", ormschema.TextKey(255)), ormschema.Column("field_key", ormschema.TextKey(255)).NotNull().DefaultValue(""), required("metadata_json", ormschema.LongText()), required("created_at", ormschema.BigInt()),
-		).PrimaryKey("id").Unique("workspace_id", "artifact_id", "owner", "kind", "resource_type", "resource_id", "field_key"),
+			required("tenant_id", ormschema.TextKey(191)), required("artifact_id", ormschema.TextKey(255)), required("owner", ormschema.TextKey(191)), required("kind", ormschema.TextKey(191)), required("resource_type", ormschema.TextKey(191)), required("resource_id", ormschema.TextKey(255)), ormschema.Column("field_key", ormschema.TextKey(255)).NotNull().DefaultValue(""), required("metadata_json", ormschema.LongText()), required("created_at", ormschema.BigInt()),
+		).PrimaryKey("id").Unique("tenant_id", "artifact_id", "owner", "kind", "resource_type", "resource_id", "field_key"),
 	}
 	for _, table := range tables {
 		statement, _, err := table.Build()
@@ -333,15 +333,15 @@ func SchemaMigrations(renderer modulehost.Dialect) ([]modulehost.SchemaMigration
 		name, table string
 		columns     []string
 	}{
-		{"idx_artifact_download_token", artifactTable, []string{"workspace_id", "download_token_sha256"}},
-		{"idx_artifact_expiry", artifactTable, []string{"workspace_id", "status", "expires_at"}},
-		{"idx_artifact_storage_reference", artifactTable, []string{"workspace_id", "storage_reference"}},
-		{"idx_artifact_owner_cursor", artifactTable, []string{"workspace_id", "owner", "kind", "status", "created_at", "id"}},
-		{"idx_artifact_creator_cursor", artifactTable, []string{"workspace_id", "owner", "kind", "created_by", "created_at", "id"}},
-		{"idx_artifact_owner_org_cursor", artifactTable, []string{"workspace_id", "owner", "kind", "owner_org_id", "created_at", "id"}},
+		{"idx_artifact_download_token", artifactTable, []string{"tenant_id", "download_token_sha256"}},
+		{"idx_artifact_expiry", artifactTable, []string{"tenant_id", "status", "expires_at"}},
+		{"idx_artifact_storage_reference", artifactTable, []string{"tenant_id", "storage_reference"}},
+		{"idx_artifact_owner_cursor", artifactTable, []string{"tenant_id", "owner", "kind", "status", "created_at", "id"}},
+		{"idx_artifact_creator_cursor", artifactTable, []string{"tenant_id", "owner", "kind", "created_by", "created_at", "id"}},
+		{"idx_artifact_owner_org_cursor", artifactTable, []string{"tenant_id", "owner", "kind", "owner_org_id", "created_at", "id"}},
 		{"idx_artifact_scan_queue", artifactTable, []string{"owner", "kind", "scan_status", "created_at", "id"}},
-		{"idx_artifact_binding_artifact", bindingTable, []string{"workspace_id", "artifact_id"}},
-		{"idx_artifact_binding_resource", bindingTable, []string{"workspace_id", "owner", "kind", "resource_type", "resource_id", "artifact_id"}},
+		{"idx_artifact_binding_artifact", bindingTable, []string{"tenant_id", "artifact_id"}},
+		{"idx_artifact_binding_resource", bindingTable, []string{"tenant_id", "owner", "kind", "resource_type", "resource_id", "artifact_id"}},
 	}
 	for _, index := range indexes {
 		statement, _, err := ormschema.NewIndex(renderer, index.name, index.table).Columns(index.columns...).Build()

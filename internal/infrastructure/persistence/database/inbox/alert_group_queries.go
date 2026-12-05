@@ -14,17 +14,17 @@ import (
 
 // GetAlertGroup reads one exact durable alert identity for a trusted system
 // evaluator. User mailbox authorization does not use this method.
-func (s *Store) GetAlertGroup(ctx context.Context, workspaceID notification.WorkspaceID, recipientUserID notification.UserID, groupKey string) (inbox.AlertGroup, bool, error) {
-	if err := s.requireWorkspace(workspaceID); err != nil {
+func (s *Store) GetAlertGroup(ctx context.Context, tenantID notification.TenantID, recipientUserID notification.UserID, groupKey string) (inbox.AlertGroup, bool, error) {
+	if err := s.requireTenant(tenantID); err != nil {
 		return inbox.AlertGroup{}, false, err
 	}
 	groupKey = strings.TrimSpace(groupKey)
 	if recipientUserID == "" || groupKey == "" {
 		return inbox.AlertGroup{}, false, fmt.Errorf("notification alert group identity is required")
 	}
-	ctx = s.workspaceScope.Context(ctx, workspaceID)
-	statement, args, err := query.NewWorkspaceSelectBuilder(s.Renderer, "_notification_alert_groups", workspaceID.String()).Columns(
-		"workspace_id", "recipient_user_id", "group_key", "state", "occurrence_count", "first_occurred_at",
+	ctx = s.tenantScope.Context(ctx, tenantID)
+	statement, args, err := query.NewTenantSelectBuilder(s.Renderer, "_notification_alert_groups", tenantID.String()).Columns(
+		"tenant_id", "recipient_user_id", "group_key", "state", "occurrence_count", "first_occurred_at",
 		"last_occurred_at", "acknowledged_at", "acknowledged_by", "resolved_at", "last_event_id", "updated_at",
 	).Where(query.And(query.Equal("recipient_user_id", recipientUserID.String()), query.Equal("group_key", groupKey))).Build()
 	if err != nil {
@@ -34,7 +34,7 @@ func (s *Store) GetAlertGroup(ctx context.Context, workspaceID notification.Work
 	var state, acknowledgedBy string
 	var firstOccurredAt, lastOccurredAt, acknowledgedAt, resolvedAt, updatedAt int64
 	err = s.Database.QueryRowContext(ctx, statement, args...).Scan(
-		&value.WorkspaceID, &value.RecipientUserID, &value.GroupKey, &state, &value.OccurrenceCount,
+		&value.TenantID, &value.RecipientUserID, &value.GroupKey, &state, &value.OccurrenceCount,
 		&firstOccurredAt, &lastOccurredAt, &acknowledgedAt, &acknowledgedBy, &resolvedAt, &value.LastEventID, &updatedAt,
 	)
 	if errors.Is(err, sql.ErrNoRows) {

@@ -86,7 +86,7 @@ func (p *SQLPersistence) PrepareApplication(ctx context.Context, application not
 		return nil, err
 	}
 	migrations, err := sqlstore.ApplicationSchemaMigrations(p.driver, p.schema, tablePrefix, sqlstore.ApplicationScope{
-		WorkspaceID: application.WorkspaceID, ApplicationKey: application.ApplicationKey,
+		TenantID: application.TenantID, ApplicationKey: application.ApplicationKey,
 	})
 	if err != nil {
 		return nil, err

@@ -44,7 +44,7 @@ type notificationHTTPActionSpec struct {
 
 // AuthorizationActions is Notification's single executable HTTP authorization
 // manifest. Every user route owns one exact same-key Permission. Identity must
-// pair it with canonical data_scope=all; repositories still enforce workspace
+// pair it with canonical data_scope=all; repositories still enforce tenant
 // isolation on every durable read and write.
 func AuthorizationActions() ([]actioncontract.ActionDefinition, error) {
 	management := []notificationHTTPActionSpec{

@@ -31,7 +31,7 @@ func (s *Store) ListPublicationRequests(ctx context.Context, templateKey string)
 		return nil, fmt.Errorf("notification shared managed Operation store is unavailable")
 	}
 	operations, err := s.operations.List(ctx, notificationmodulehost.ManagedOperationQuery{
-		Scope: notificationmodulehost.OperationScope{WorkspaceID: s.workspaceID.String()}, Owner: templatePublicationOperationOwner,
+		Scope: notificationmodulehost.OperationScope{TenantID: s.tenantID.String()}, Owner: templatePublicationOperationOwner,
 		Kind: templatePublicationOperationKind, ResourceID: strings.TrimSpace(templateKey), Limit: 1000,
 	})
 	if err != nil {
@@ -190,7 +190,7 @@ func (s *Store) ListDuePublicationRequests(ctx context.Context, now, staleBefore
 	if s.operations == nil {
 		return nil, fmt.Errorf("notification shared managed Operation store is unavailable")
 	}
-	base := notificationmodulehost.ManagedOperationQuery{Scope: notificationmodulehost.OperationScope{WorkspaceID: s.workspaceID.String()}, Owner: templatePublicationOperationOwner, Kind: templatePublicationOperationKind, Limit: limit, OldestFirst: true}
+	base := notificationmodulehost.ManagedOperationQuery{Scope: notificationmodulehost.OperationScope{TenantID: s.tenantID.String()}, Owner: templatePublicationOperationOwner, Kind: templatePublicationOperationKind, Limit: limit, OldestFirst: true}
 	scheduledQuery := base
 	scheduledQuery.Statuses, scheduledQuery.NextActionBefore = []string{string(template.PublicationScheduled)}, strings.TrimSpace(now)
 	scheduled, err := s.operations.List(ctx, scheduledQuery)
@@ -261,7 +261,7 @@ func (s *Store) HasOpenPublicationRequest(ctx context.Context, templateKey strin
 }
 
 func (s *Store) publicationOperationIdentity(requestID string) notificationmodulehost.ManagedOperationIdentity {
-	return notificationmodulehost.ManagedOperationIdentity{OperationID: strings.TrimSpace(requestID), Scope: notificationmodulehost.OperationScope{WorkspaceID: s.workspaceID.String()}, Owner: templatePublicationOperationOwner, Kind: templatePublicationOperationKind}
+	return notificationmodulehost.ManagedOperationIdentity{OperationID: strings.TrimSpace(requestID), Scope: notificationmodulehost.OperationScope{TenantID: s.tenantID.String()}, Owner: templatePublicationOperationOwner, Kind: templatePublicationOperationKind}
 }
 
 func (s *Store) publicationOperation(request template.PublicationRequest) (notificationmodulehost.ManagedOperation, error) {
@@ -283,7 +283,7 @@ func (s *Store) publicationOperation(request template.PublicationRequest) (notif
 	}
 	return notificationmodulehost.ManagedOperation{
 		Command: notificationmodulehost.OperationCommand{
-			OperationID: request.ID, Scope: notificationmodulehost.OperationScope{WorkspaceID: s.workspaceID.String(), ResourceType: templatePublicationResourceType, ResourceID: request.TemplateKey},
+			OperationID: request.ID, Scope: notificationmodulehost.OperationScope{TenantID: s.tenantID.String(), ResourceType: templatePublicationResourceType, ResourceID: request.TemplateKey},
 			Owner: templatePublicationOperationOwner, Kind: templatePublicationOperationKind, ActionKey: templatePublicationActionKey,
 			IdempotencyKey: request.ID, RequestFingerprint: request.CandidateHash, RequestedBy: request.RequestedBy,
 			Reason: "Notification template publication", Reference: request.TemplateKey, StatusURL: "/notification/publications/" + request.ID, CreatedAt: createdAt,

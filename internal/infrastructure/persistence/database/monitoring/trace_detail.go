@@ -39,7 +39,7 @@ type notificationTraceDelivery struct {
 }
 
 // NotificationTraceDetail resolves only safe Tempo selectors against the
-// authenticated workspace. Recipient identities, rendered copy, variables,
+// authenticated tenant. Recipient identities, rendered copy, variables,
 // leases, fencing state and the durable trace context never leave Notification.
 func (source *Source) NotificationTraceDetail(ctx context.Context, request monitoringcontract.TraceDetailRequest, principal monitoringcontract.TraceDetailPrincipal) (monitoringcontract.TraceDetail, error) {
 	if source == nil || source.database == nil || source.dialect == nil {
@@ -51,7 +51,7 @@ func (source *Source) NotificationTraceDetail(ctx context.Context, request monit
 	if err := principal.Validate(); err != nil {
 		return monitoringcontract.TraceDetail{}, notificationTraceDetailError(monitoringcontract.TraceDetailErrorDenied, err)
 	}
-	if source.workspaceID != "" && source.workspaceID != principal.WorkspaceID {
+	if source.tenantID != "" && source.tenantID != principal.TenantID {
 		return monitoringcontract.TraceDetail{}, notificationTraceDetailError(monitoringcontract.TraceDetailErrorNotFound, nil)
 	}
 	switch request.OperationKey {
@@ -68,7 +68,7 @@ func (source *Source) notificationEventTraceDetail(ctx context.Context, request 
 	if request.ContentReference != monitoringmodel.ContentReference("event", request.OwnerExecutionID) {
 		return monitoringcontract.TraceDetail{}, notificationTraceDetailError(monitoringcontract.TraceDetailErrorNotFound, nil)
 	}
-	statement, args, err := query.NewWorkspaceSelectBuilder(source.dialect, "_notification_events", principal.WorkspaceID).
+	statement, args, err := query.NewTenantSelectBuilder(source.dialect, "_notification_events", principal.TenantID).
 		Columns("event_id", "source", "status", "payload_json", "attempt_count", "last_error_code", "occurred_at", "created_at", "updated_at").
 		Where(query.Equal("event_id", request.OwnerExecutionID)).Limit(1).Build()
 	if err != nil {
@@ -111,7 +111,7 @@ func (source *Source) notificationDeliveryTraceDetail(ctx context.Context, reque
 	if request.ContentReference != monitoringmodel.ContentReference("delivery", request.OwnerExecutionID) {
 		return monitoringcontract.TraceDetail{}, notificationTraceDetailError(monitoringcontract.TraceDetailErrorNotFound, nil)
 	}
-	statement, args, err := query.NewWorkspaceSelectBuilder(source.dialect, "_notification_deliveries", principal.WorkspaceID).
+	statement, args, err := query.NewTenantSelectBuilder(source.dialect, "_notification_deliveries", principal.TenantID).
 		Columns("delivery_id", "event_id", "channel", "status", "payload_json", "attempt_count", "last_error_code", "outbox_message_id", "created_at", "updated_at").
 		Where(query.Equal("delivery_id", request.OwnerExecutionID)).Limit(1).Build()
 	if err != nil {

@@ -72,7 +72,7 @@ func (s *Store) SavePolicy(ctx context.Context, policy delivery.Policy) (deliver
 		ResourceKey: s.deliveryPolicyDefinitionKey(), ExpectedCurrentVersionID: expectedRevision,
 		SchemaVersion: deliveryPolicyDefinitionSchema + ":" + contentHash, SchemaHash: contentHash,
 		Name: "Notification delivery policy", Payload: raw,
-		SourceKind: deliveryPolicyDefinitionSource, SourceID: s.workspaceID.String(), PublishedBy: strings.TrimSpace(policy.UpdatedBy),
+		SourceKind: deliveryPolicyDefinitionSource, SourceID: s.tenantID.String(), PublishedBy: strings.TrimSpace(policy.UpdatedBy),
 	})
 	if err != nil {
 		var metadataError *metadatasdk.Error
@@ -86,19 +86,19 @@ func (s *Store) SavePolicy(ctx context.Context, policy delivery.Policy) (deliver
 }
 
 func (s *Store) deliveryPolicyDefinitionKey() string {
-	return "workspace:" + s.workspaceID.String()
+	return "tenant:" + s.tenantID.String()
 }
 
-func (s *Store) ListRecipientPreferences(ctx context.Context, workspaceID notification.WorkspaceID) ([]delivery.RecipientPreference, error) {
-	if workspaceID == "" {
-		return nil, fmt.Errorf("notification recipient preference workspace is required")
+func (s *Store) ListRecipientPreferences(ctx context.Context, tenantID notification.TenantID) ([]delivery.RecipientPreference, error) {
+	if tenantID == "" {
+		return nil, fmt.Errorf("notification recipient preference tenant is required")
 	}
-	if err := s.requireWorkspace(workspaceID); err != nil {
+	if err := s.requireTenant(tenantID); err != nil {
 		return nil, err
 	}
-	ctx = s.workspaceScope.Context(ctx, workspaceID)
+	ctx = s.tenantScope.Context(ctx, tenantID)
 	predicate := query.Equal("setting_kind", recipientPreferenceSettingKind)
-	queryValue, args, err := query.NewWorkspaceSelectBuilder(s.Renderer, notificationUserSettingsTable, workspaceID.String()).Columns("payload_json").Where(predicate).OrderBy(query.Ascending("recipient_user_id")).Build()
+	queryValue, args, err := query.NewTenantSelectBuilder(s.Renderer, notificationUserSettingsTable, tenantID.String()).Columns("payload_json").Where(predicate).OrderBy(query.Ascending("recipient_user_id")).Build()
 	if err != nil {
 		return nil, err
 	}
@@ -122,16 +122,16 @@ func (s *Store) ListRecipientPreferences(ctx context.Context, workspaceID notifi
 	return values, rows.Err()
 }
 
-func (s *Store) GetRecipientPreference(ctx context.Context, workspaceID notification.WorkspaceID, recipientID notification.UserID) (delivery.RecipientPreference, bool, error) {
-	if workspaceID == "" || recipientID == "" {
+func (s *Store) GetRecipientPreference(ctx context.Context, tenantID notification.TenantID, recipientID notification.UserID) (delivery.RecipientPreference, bool, error) {
+	if tenantID == "" || recipientID == "" {
 		return delivery.RecipientPreference{}, false, fmt.Errorf("notification recipient preference identity is required")
 	}
-	if err := s.requireWorkspace(workspaceID); err != nil {
+	if err := s.requireTenant(tenantID); err != nil {
 		return delivery.RecipientPreference{}, false, err
 	}
-	ctx = s.workspaceScope.Context(ctx, workspaceID)
+	ctx = s.tenantScope.Context(ctx, tenantID)
 	predicate := query.And(query.Equal("recipient_user_id", recipientID.String()), query.Equal("setting_kind", recipientPreferenceSettingKind), query.Equal("setting_key", recipientPreferenceDefaultKey))
-	queryValue, args, err := query.NewWorkspaceSelectBuilder(s.Renderer, notificationUserSettingsTable, workspaceID.String()).Columns("payload_json").Where(predicate).Build()
+	queryValue, args, err := query.NewTenantSelectBuilder(s.Renderer, notificationUserSettingsTable, tenantID.String()).Columns("payload_json").Where(predicate).Build()
 	if err != nil {
 		return delivery.RecipientPreference{}, false, err
 	}
@@ -148,15 +148,15 @@ func (s *Store) GetRecipientPreference(ctx context.Context, workspaceID notifica
 	return value, true, nil
 }
 
-func (s *Store) SaveRecipientPreference(ctx context.Context, workspaceID notification.WorkspaceID, value delivery.RecipientPreference) (delivery.RecipientPreference, error) {
+func (s *Store) SaveRecipientPreference(ctx context.Context, tenantID notification.TenantID, value delivery.RecipientPreference) (delivery.RecipientPreference, error) {
 	value.RecipientKey = strings.TrimSpace(value.RecipientKey)
-	if workspaceID == "" || value.RecipientKey == "" {
+	if tenantID == "" || value.RecipientKey == "" {
 		return value, fmt.Errorf("notification recipient preference identity is required")
 	}
-	if err := s.requireWorkspace(workspaceID); err != nil {
+	if err := s.requireTenant(tenantID); err != nil {
 		return value, err
 	}
-	ctx = s.workspaceScope.Context(ctx, workspaceID)
+	ctx = s.tenantScope.Context(ctx, tenantID)
 	raw, err := timejson.Marshal(value)
 	if err != nil {
 		return value, fmt.Errorf("encode notification recipient preference: %w", err)
@@ -168,14 +168,14 @@ func (s *Store) SaveRecipientPreference(ctx context.Context, workspaceID notific
 	defer tx.Rollback()
 	predicate := query.And(query.Equal("recipient_user_id", value.RecipientKey), query.Equal("setting_kind", recipientPreferenceSettingKind), query.Equal("setting_key", recipientPreferenceDefaultKey))
 	var existing string
-	selectSQL, selectArgs, err := query.NewWorkspaceSelectBuilder(s.Renderer, notificationUserSettingsTable, workspaceID.String()).Columns("recipient_user_id").Where(predicate).Build()
+	selectSQL, selectArgs, err := query.NewTenantSelectBuilder(s.Renderer, notificationUserSettingsTable, tenantID.String()).Columns("recipient_user_id").Where(predicate).Build()
 	if err != nil {
 		return value, err
 	}
 	err = tx.QueryRowContext(ctx, selectSQL, selectArgs...).Scan(&existing)
 	if errors.Is(err, sql.ErrNoRows) {
-		_, err = s.WorkspaceInsert(ctx, tx, workspaceID.String(), notificationUserSettingsTable, []string{"workspace_id", "recipient_user_id", "setting_kind", "setting_key", "payload_json", "updated_by", "created_at", "updated_at"},
-			workspaceID.String(), value.RecipientKey, recipientPreferenceSettingKind, recipientPreferenceDefaultKey, string(raw), value.UpdatedBy, notification.TimestampMillis(value.UpdatedAt), notification.TimestampMillis(value.UpdatedAt))
+		_, err = s.TenantInsert(ctx, tx, tenantID.String(), notificationUserSettingsTable, []string{"tenant_id", "recipient_user_id", "setting_kind", "setting_key", "payload_json", "updated_by", "created_at", "updated_at"},
+			tenantID.String(), value.RecipientKey, recipientPreferenceSettingKind, recipientPreferenceDefaultKey, string(raw), value.UpdatedBy, notification.TimestampMillis(value.UpdatedAt), notification.TimestampMillis(value.UpdatedAt))
 		if err != nil {
 			return value, fmt.Errorf("insert notification recipient preference: %w", err)
 		}
@@ -184,7 +184,7 @@ func (s *Store) SaveRecipientPreference(ctx context.Context, workspaceID notific
 	if err != nil {
 		return value, err
 	}
-	queryValue, args, err := query.NewWorkspaceUpdateBuilder(s.Renderer, notificationUserSettingsTable, workspaceID.String()).Set("payload_json", string(raw)).Set("updated_by", value.UpdatedBy).Set("updated_at", notification.TimestampMillis(value.UpdatedAt)).Where(predicate).Build()
+	queryValue, args, err := query.NewTenantUpdateBuilder(s.Renderer, notificationUserSettingsTable, tenantID.String()).Set("payload_json", string(raw)).Set("updated_by", value.UpdatedBy).Set("updated_at", notification.TimestampMillis(value.UpdatedAt)).Where(predicate).Build()
 	if err != nil {
 		return value, err
 	}
@@ -202,11 +202,11 @@ func (s *Store) SaveRecipientPreference(ctx context.Context, workspaceID notific
 	return value, tx.Commit()
 }
 
-func (s *Store) ReserveBatch(ctx context.Context, workspaceID notification.WorkspaceID, reservations []delivery.Reservation, hourlyLimit, dedupeWindowSeconds int) error {
-	if workspaceID == "" || len(reservations) == 0 || hourlyLimit < 1 {
+func (s *Store) ReserveBatch(ctx context.Context, tenantID notification.TenantID, reservations []delivery.Reservation, hourlyLimit, dedupeWindowSeconds int) error {
+	if tenantID == "" || len(reservations) == 0 || hourlyLimit < 1 {
 		return fmt.Errorf("notification delivery reservations and positive hourly limit are required")
 	}
-	ctx = s.workspaceScope.Context(ctx, workspaceID)
+	ctx = s.tenantScope.Context(ctx, tenantID)
 	tx, err := s.Database.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
 	if err != nil {
 		return err
@@ -216,7 +216,7 @@ func (s *Store) ReserveBatch(ctx context.Context, workspaceID notification.Works
 		if strings.TrimSpace(reservation.ReservationKey) == "" || reservation.RecipientKey == "" {
 			return fmt.Errorf("notification delivery reservation identity is required")
 		}
-		idempotent, err := s.reservationAlreadyRecorded(ctx, tx, workspaceID, reservation)
+		idempotent, err := s.reservationAlreadyRecorded(ctx, tx, tenantID, reservation)
 		if err != nil {
 			return err
 		}
@@ -228,7 +228,7 @@ func (s *Store) ReserveBatch(ctx context.Context, workspaceID notification.Works
 			return fmt.Errorf("parse notification delivery reservation timestamp: %w", parseErr)
 		}
 		var count int
-		frequency, frequencyArgs, buildErr := query.NewWorkspaceSelectBuilder(s.Renderer, notificationDeliveryReservationsTable, workspaceID.String()).Projections(query.Project(query.CountAll())).Where(query.And(query.Equal("recipient_key", reservation.RecipientKey.String()), query.Equal("channel", reservation.Channel), query.GreaterThanOrEqual("created_at", createdAt.Add(-time.Hour).UTC().UnixMilli()))).Build()
+		frequency, frequencyArgs, buildErr := query.NewTenantSelectBuilder(s.Renderer, notificationDeliveryReservationsTable, tenantID.String()).Projections(query.Project(query.CountAll())).Where(query.And(query.Equal("recipient_key", reservation.RecipientKey.String()), query.Equal("channel", reservation.Channel), query.GreaterThanOrEqual("created_at", createdAt.Add(-time.Hour).UTC().UnixMilli()))).Build()
 		if buildErr != nil {
 			return buildErr
 		}
@@ -239,7 +239,7 @@ func (s *Store) ReserveBatch(ctx context.Context, workspaceID notification.Works
 			return delivery.ErrFrequencyExceeded
 		}
 		if strings.TrimSpace(reservation.DedupeKey) != "" && dedupeWindowSeconds > 0 {
-			dedupe, dedupeArgs, buildErr := query.NewWorkspaceSelectBuilder(s.Renderer, notificationDeliveryReservationsTable, workspaceID.String()).Projections(query.Project(query.CountAll())).Where(query.And(query.Equal("recipient_key", reservation.RecipientKey.String()), query.Equal("template_key", reservation.TemplateKey), query.Equal("channel", reservation.Channel), query.Equal("dedupe_key", reservation.DedupeKey), query.GreaterThanOrEqual("created_at", createdAt.Add(-time.Duration(dedupeWindowSeconds)*time.Second).UTC().UnixMilli()))).Build()
+			dedupe, dedupeArgs, buildErr := query.NewTenantSelectBuilder(s.Renderer, notificationDeliveryReservationsTable, tenantID.String()).Projections(query.Project(query.CountAll())).Where(query.And(query.Equal("recipient_key", reservation.RecipientKey.String()), query.Equal("template_key", reservation.TemplateKey), query.Equal("channel", reservation.Channel), query.Equal("dedupe_key", reservation.DedupeKey), query.GreaterThanOrEqual("created_at", createdAt.Add(-time.Duration(dedupeWindowSeconds)*time.Second).UTC().UnixMilli()))).Build()
 			if buildErr != nil {
 				return buildErr
 			}
@@ -250,8 +250,8 @@ func (s *Store) ReserveBatch(ctx context.Context, workspaceID notification.Works
 				return delivery.ErrDuplicate
 			}
 		}
-		_, err = s.WorkspaceInsert(ctx, tx, workspaceID.String(), notificationDeliveryReservationsTable, []string{"workspace_id", "reservation_key", "recipient_key", "template_key", "channel", "dedupe_key", "created_at"},
-			workspaceID.String(), reservation.ReservationKey, reservation.RecipientKey.String(), reservation.TemplateKey, reservation.Channel, reservation.DedupeKey, notification.TimestampMillis(reservation.CreatedAt))
+		_, err = s.TenantInsert(ctx, tx, tenantID.String(), notificationDeliveryReservationsTable, []string{"tenant_id", "reservation_key", "recipient_key", "template_key", "channel", "dedupe_key", "created_at"},
+			tenantID.String(), reservation.ReservationKey, reservation.RecipientKey.String(), reservation.TemplateKey, reservation.Channel, reservation.DedupeKey, notification.TimestampMillis(reservation.CreatedAt))
 		if err != nil {
 			return fmt.Errorf("insert notification delivery reservation: %w", err)
 		}
@@ -259,8 +259,8 @@ func (s *Store) ReserveBatch(ctx context.Context, workspaceID notification.Works
 	return tx.Commit()
 }
 
-func (s *Store) reservationAlreadyRecorded(ctx context.Context, queryer *sql.Tx, workspaceID notification.WorkspaceID, reservation delivery.Reservation) (bool, error) {
-	lookup, args, err := query.NewWorkspaceSelectBuilder(s.Renderer, notificationDeliveryReservationsTable, workspaceID.String()).
+func (s *Store) reservationAlreadyRecorded(ctx context.Context, queryer *sql.Tx, tenantID notification.TenantID, reservation delivery.Reservation) (bool, error) {
+	lookup, args, err := query.NewTenantSelectBuilder(s.Renderer, notificationDeliveryReservationsTable, tenantID.String()).
 		Columns("recipient_key", "template_key", "channel", "dedupe_key").
 		Where(query.Equal("reservation_key", reservation.ReservationKey)).Build()
 	if err != nil {

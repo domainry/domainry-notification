@@ -15,7 +15,7 @@ import (
 )
 
 var eventColumns = []string{
-	"event_id", "workspace_id", "source", "source_event_id", "status", "payload_json", "trace_context", "attempt_count",
+	"event_id", "tenant_id", "source", "source_event_id", "status", "payload_json", "trace_context", "attempt_count",
 	"next_attempt_at", "last_error_code", "lease_owner", "lease_expires_at", "fencing_token",
 	"occurred_at", "created_at", "updated_at",
 }
@@ -30,10 +30,10 @@ func (s *Store) InsertEvent(ctx context.Context, executor sqlhost.Executor, even
 	if executor == nil {
 		return fmt.Errorf("notification event executor is required")
 	}
-	if event.WorkspaceID == "" || event.EventID == "" {
+	if event.TenantID == "" || event.EventID == "" {
 		return fmt.Errorf("notification event identity is required")
 	}
-	if err := s.queueScopes.Register(ctx, executor, notification.WorkInboxEvent, event.WorkspaceID, event.UpdatedAt); err != nil {
+	if err := s.queueScopes.Register(ctx, executor, notification.WorkInboxEvent, event.TenantID, event.UpdatedAt); err != nil {
 		return fmt.Errorf("register notification inbox queue scope: %w", err)
 	}
 	raw, err := timejson.Marshal(event)
@@ -45,8 +45,8 @@ func (s *Store) InsertEvent(ctx context.Context, executor sqlhost.Executor, even
 		return err
 	}
 	event.TraceContext = traceContext
-	ctx = s.workspaceScope.Context(ctx, event.WorkspaceID)
-	_, err = s.WorkspaceInsert(ctx, executor, event.WorkspaceID.String(), "_notification_events", eventColumns, eventValues(event, string(raw))...)
+	ctx = s.tenantScope.Context(ctx, event.TenantID)
+	_, err = s.TenantInsert(ctx, executor, event.TenantID.String(), "_notification_events", eventColumns, eventValues(event, string(raw))...)
 	if err != nil {
 		return fmt.Errorf("insert notification event: %w", err)
 	}
@@ -55,7 +55,7 @@ func (s *Store) InsertEvent(ctx context.Context, executor sqlhost.Executor, even
 
 func eventValues(event inbox.Event, raw string) []any {
 	return []any{
-		event.EventID, event.WorkspaceID.String(), event.Source, event.SourceEventID, string(event.Status), raw, string(event.TraceContext), event.AttemptCount,
+		event.EventID, event.TenantID.String(), event.Source, event.SourceEventID, string(event.Status), raw, string(event.TraceContext), event.AttemptCount,
 		notification.TimestampMillis(event.NextAttemptAt), event.LastErrorCode, event.LeaseOwner, notification.TimestampMillis(event.LeaseExpiresAt), event.FencingToken,
 		notification.TimestampMillis(event.OccurredAt), notification.TimestampMillis(event.CreatedAt), notification.TimestampMillis(event.UpdatedAt),
 	}

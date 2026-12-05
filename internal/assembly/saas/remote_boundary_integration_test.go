@@ -61,7 +61,7 @@ type parityClock struct{ value time.Time }
 func (c parityClock) Now() time.Time { return c.value }
 
 func TestModuleAndRemoteSaaSPreserveBusinessAndCapabilitySemantics(t *testing.T) {
-	application := notificationsdk.ApplicationRef{WorkspaceID: "workspace", ApplicationKey: "runtime"}
+	application := notificationsdk.ApplicationRef{TenantID: "tenant", ApplicationKey: "runtime"}
 	now := time.Date(2026, 9, 3, 12, 0, 0, 0, time.UTC)
 	catalog := modulehost.Catalog{
 		DefaultLocale: "en", TemplateCapabilities: []contract.NotificationTemplateCapability{{Channel: "in_app"}},
@@ -119,7 +119,7 @@ func TestModuleAndRemoteSaaSPreserveBusinessAndCapabilitySemantics(t *testing.T)
 	}
 
 	intent := contract.NotificationIntent{
-		WorkspaceID: "workspace", SourceEventID: "report:one", EventType: "report.completed",
+		TenantID: "tenant", SourceEventID: "report:one", EventType: "report.completed",
 		RecipientUserIDs: []string{"user"}, OccurredAt: "2026-09-03T11:59:00Z", SubjectType: "report", SubjectID: "one", SubjectVersion: "1",
 	}
 	moduleEvent, moduleCreated, moduleErr := moduleBinding.Publisher().PublishIntent(t.Context(), intent)
@@ -140,10 +140,10 @@ func TestModuleAndRemoteSaaSPreserveBusinessAndCapabilitySemantics(t *testing.T)
 	_, _, moduleErr = moduleBinding.Publisher().PublishIntent(t.Context(), conflict)
 	_, _, remoteErr = remoteBinding.Publisher().PublishIntent(t.Context(), conflict)
 	assertSaaSIntegrationErrorParity(t, moduleErr, remoteErr, http.StatusConflict, "notification.request_identity_conflict", false)
-	crossWorkspace := intent
-	crossWorkspace.SourceEventID, crossWorkspace.WorkspaceID = "report:other", "other-workspace"
-	_, _, moduleErr = moduleBinding.Publisher().PublishIntent(t.Context(), crossWorkspace)
-	_, _, remoteErr = remoteBinding.Publisher().PublishIntent(t.Context(), crossWorkspace)
+	crossTenant := intent
+	crossTenant.SourceEventID, crossTenant.TenantID = "report:other", "other-tenant"
+	_, _, moduleErr = moduleBinding.Publisher().PublishIntent(t.Context(), crossTenant)
+	_, _, remoteErr = remoteBinding.Publisher().PublishIntent(t.Context(), crossTenant)
 	assertSaaSIntegrationErrorParity(t, moduleErr, remoteErr, http.StatusForbidden, "notification.application_scope_mismatch", false)
 
 	transport.fail("/notification/v1/events:publish", errors.New("transport disconnected"))
@@ -154,7 +154,7 @@ func TestModuleAndRemoteSaaSPreserveBusinessAndCapabilitySemantics(t *testing.T)
 	}
 	transport.recover()
 	var rows int
-	if err := saasDB.QueryRow(`SELECT COUNT(*) FROM _notification_events WHERE workspace_id = ? AND source_event_id = ?`, application.WorkspaceID, uncommitted.SourceEventID).Scan(&rows); err != nil || rows != 0 {
+	if err := saasDB.QueryRow(`SELECT COUNT(*) FROM _notification_events WHERE tenant_id = ? AND source_event_id = ?`, application.TenantID, uncommitted.SourceEventID).Scan(&rows); err != nil || rows != 0 {
 		t.Fatalf("transport failure committed rows=%d err=%v", rows, err)
 	}
 }

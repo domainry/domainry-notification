@@ -12,19 +12,19 @@ import (
 )
 
 type retentionSpec struct {
-	policyKey, table, idColumn, workspaceColumn, timeColumn, statusColumn string
-	eligibleStatuses                                                      []string
-	additionalPredicate                                                   query.Predicate
-	referenceTable, referenceColumn                                       string
+	policyKey, table, idColumn, tenantColumn, timeColumn, statusColumn string
+	eligibleStatuses                                                   []string
+	additionalPredicate                                                query.Predicate
+	referenceTable, referenceColumn                                    string
 }
 
 func (s *Store) retentionSpecs(policyKey string) []retentionSpec {
 	specs := []retentionSpec{
-		{policyKey: contract.NotificationRetentionHistoryPolicy, table: "_notification_inbox_items", idColumn: "item_id", workspaceColumn: "workspace_id", timeColumn: "updated_at", additionalPredicate: query.And(query.NotEqual("action_state", "open"), query.NotEqual("alert_state", "firing"))},
-		{policyKey: contract.NotificationRetentionHistoryPolicy, table: "_notification_alert_groups", idColumn: "last_event_id", workspaceColumn: "workspace_id", timeColumn: "updated_at", statusColumn: "state", eligibleStatuses: []string{"resolved"}},
-		{policyKey: contract.NotificationRetentionHistoryPolicy, table: "_notification_deliveries", idColumn: "delivery_id", workspaceColumn: "workspace_id", timeColumn: "updated_at", statusColumn: "status", eligibleStatuses: []string{"planned", "failed", "cancelled"}},
-		{policyKey: contract.NotificationRetentionHistoryPolicy, table: "_notification_events", idColumn: "event_id", workspaceColumn: "workspace_id", timeColumn: "updated_at", statusColumn: "status", eligibleStatuses: []string{"materialized", "failed"}},
-		{policyKey: contract.NotificationRetentionHistoryPolicy, table: "_notification_delivery_attempts", idColumn: "event_id", workspaceColumn: "workspace_id", timeColumn: "occurred_at"},
+		{policyKey: contract.NotificationRetentionHistoryPolicy, table: "_notification_inbox_items", idColumn: "item_id", tenantColumn: "tenant_id", timeColumn: "updated_at", additionalPredicate: query.And(query.NotEqual("action_state", "open"), query.NotEqual("alert_state", "firing"))},
+		{policyKey: contract.NotificationRetentionHistoryPolicy, table: "_notification_alert_groups", idColumn: "last_event_id", tenantColumn: "tenant_id", timeColumn: "updated_at", statusColumn: "state", eligibleStatuses: []string{"resolved"}},
+		{policyKey: contract.NotificationRetentionHistoryPolicy, table: "_notification_deliveries", idColumn: "delivery_id", tenantColumn: "tenant_id", timeColumn: "updated_at", statusColumn: "status", eligibleStatuses: []string{"planned", "failed", "cancelled"}},
+		{policyKey: contract.NotificationRetentionHistoryPolicy, table: "_notification_events", idColumn: "event_id", tenantColumn: "tenant_id", timeColumn: "updated_at", statusColumn: "status", eligibleStatuses: []string{"materialized", "failed"}},
+		{policyKey: contract.NotificationRetentionHistoryPolicy, table: "_notification_delivery_attempts", idColumn: "event_id", tenantColumn: "tenant_id", timeColumn: "occurred_at"},
 	}
 	result := []retentionSpec{}
 	for _, spec := range specs {
@@ -47,8 +47,8 @@ func (s *Store) PreviewRetention(ctx context.Context, request contract.Notificat
 	for _, spec := range specs {
 		predicate := s.retentionPredicate(spec, request.Now.Add(-time.Duration(request.Policy.DefaultRetentionSeconds)*time.Second))
 		queryBuilder := query.NewSelectBuilder(s.Renderer, spec.table)
-		if spec.workspaceColumn != "" {
-			queryBuilder = query.NewWorkspaceSelectBuilder(s.Renderer, spec.table, request.WorkspaceID)
+		if spec.tenantColumn != "" {
+			queryBuilder = query.NewTenantSelectBuilder(s.Renderer, spec.table, request.TenantID)
 		}
 		queryValue, args, err := queryBuilder.Columns(spec.idColumn, spec.timeColumn).Where(predicate).OrderBy(query.Ascending(spec.timeColumn), query.Ascending(spec.idColumn)).Build()
 		if err != nil {
@@ -79,7 +79,7 @@ func (s *Store) PreviewRetention(ctx context.Context, request contract.Notificat
 			return contract.NotificationRetentionPreview{}, err
 		}
 		for _, candidate := range candidates {
-			archived, err := s.retentionArchived(ctx, request.WorkspaceID, spec.table, candidate.id, request.Policy.Key)
+			archived, err := s.retentionArchived(ctx, request.TenantID, spec.table, candidate.id, request.Policy.Key)
 			if err != nil {
 				return contract.NotificationRetentionPreview{}, err
 			}
@@ -134,8 +134,8 @@ func (s *Store) ProcessRetentionBatch(ctx context.Context, request contract.Noti
 func (s *Store) processRetentionSpec(ctx context.Context, request contract.NotificationRetentionBatchRequest, spec retentionSpec, limit int) (contract.NotificationRetentionBatchResult, error) {
 	predicate := s.retentionPredicate(spec, request.Now.Add(-time.Duration(request.Policy.DefaultRetentionSeconds)*time.Second))
 	queryBuilder := query.NewSelectBuilder(s.Renderer, spec.table)
-	if spec.workspaceColumn != "" {
-		queryBuilder = query.NewWorkspaceSelectBuilder(s.Renderer, spec.table, request.WorkspaceID)
+	if spec.tenantColumn != "" {
+		queryBuilder = query.NewTenantSelectBuilder(s.Renderer, spec.table, request.TenantID)
 	}
 	queryValue, args, err := queryBuilder.Columns(spec.idColumn, spec.timeColumn).Where(predicate).OrderBy(query.Ascending(spec.timeColumn), query.Ascending(spec.idColumn)).Limit(limit).Build()
 	if err != nil {
@@ -165,7 +165,7 @@ func (s *Store) processRetentionSpec(ctx context.Context, request contract.Notif
 	_ = rows.Close()
 	result := contract.NotificationRetentionBatchResult{Done: len(candidates) < limit}
 	for _, candidate := range candidates {
-		alreadyArchived, err := s.retentionArchived(ctx, request.WorkspaceID, spec.table, candidate.id, request.Policy.Key)
+		alreadyArchived, err := s.retentionArchived(ctx, request.TenantID, spec.table, candidate.id, request.Policy.Key)
 		if err != nil {
 			return result, err
 		}
@@ -210,7 +210,7 @@ func (s *Store) processRetentionSpec(ctx context.Context, request contract.Notif
 		if request.Operation != "purge" {
 			continue
 		}
-		deleted, err := s.deleteRetentionCandidate(ctx, request.WorkspaceID, spec, candidate.id)
+		deleted, err := s.deleteRetentionCandidate(ctx, request.TenantID, spec, candidate.id)
 		if err != nil {
 			result.Failed++
 			return result, err
@@ -249,13 +249,13 @@ func retentionHeld(holds []contract.NotificationRetentionHold, table, resourceID
 }
 
 func (s *Store) archiveRetentionCandidate(ctx context.Context, request contract.NotificationRetentionBatchRequest, spec retentionSpec, resourceID string) (bool, error) {
-	if archived, err := s.retentionArchived(ctx, request.WorkspaceID, spec.table, resourceID, request.Policy.Key); err != nil || archived {
+	if archived, err := s.retentionArchived(ctx, request.TenantID, spec.table, resourceID, request.Policy.Key); err != nil || archived {
 		return false, err
 	}
 	predicate := query.Predicate(query.Equal(spec.idColumn, resourceID))
 	queryBuilder := query.NewSelectBuilder(s.Renderer, spec.table)
-	if spec.workspaceColumn != "" {
-		queryBuilder = query.NewWorkspaceSelectBuilder(s.Renderer, spec.table, request.WorkspaceID)
+	if spec.tenantColumn != "" {
+		queryBuilder = query.NewTenantSelectBuilder(s.Renderer, spec.table, request.TenantID)
 	}
 	statement, args, err := queryBuilder.Projections(query.Project(query.AllColumns())).Where(predicate).Build()
 	if err != nil {
@@ -292,7 +292,7 @@ func (s *Store) archiveRetentionCandidate(ctx context.Context, request contract.
 		return false, err
 	}
 	archived, err := s.archives.ArchivePayload(ctx, modulehost.RetentionArchiveOwnerNotification,
-		modulehost.RetentionArchiveJob{JobID: request.JobID, WorkspaceID: request.WorkspaceID, ArchivedAt: request.Now},
+		modulehost.RetentionArchiveJob{JobID: request.JobID, TenantID: request.TenantID, ArchivedAt: request.Now},
 		modulehost.RetentionArchivePolicy{Key: request.Policy.Key, Version: request.Policy.Version},
 		spec.table, resourceID, raw)
 	if err != nil {
@@ -301,18 +301,18 @@ func (s *Store) archiveRetentionCandidate(ctx context.Context, request contract.
 	return archived, nil
 }
 
-func (s *Store) retentionArchived(ctx context.Context, workspaceID, sourceTable, resourceID, policyKey string) (bool, error) {
+func (s *Store) retentionArchived(ctx context.Context, tenantID, sourceTable, resourceID, policyKey string) (bool, error) {
 	if s == nil || s.archives == nil {
 		return false, fmt.Errorf("shared Lifecycle retention archive store is unavailable")
 	}
-	return s.archives.Archived(ctx, workspaceID, sourceTable, resourceID, policyKey)
+	return s.archives.Archived(ctx, tenantID, sourceTable, resourceID, policyKey)
 }
 
-func (s *Store) deleteRetentionCandidate(ctx context.Context, workspaceID string, spec retentionSpec, resourceID string) (int64, error) {
+func (s *Store) deleteRetentionCandidate(ctx context.Context, tenantID string, spec retentionSpec, resourceID string) (int64, error) {
 	predicate := query.Predicate(query.Equal(spec.idColumn, resourceID))
 	deleteBuilder := query.NewDeleteBuilder(s.Renderer, spec.table)
-	if spec.workspaceColumn != "" {
-		deleteBuilder = query.NewWorkspaceDeleteBuilder(s.Renderer, spec.table, workspaceID)
+	if spec.tenantColumn != "" {
+		deleteBuilder = query.NewTenantDeleteBuilder(s.Renderer, spec.table, tenantID)
 	}
 	statement, args, err := deleteBuilder.Where(predicate).Build()
 	if err != nil {

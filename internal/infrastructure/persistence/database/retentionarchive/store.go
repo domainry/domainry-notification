@@ -39,25 +39,25 @@ func New(artifacts sharedartifact.Store, content Content) (*Store, error) {
 	return &Store{artifacts: artifacts, content: content}, nil
 }
 
-func archiveArtifactID(workspaceID, sourceTable, resourceID, policyKey string) string {
-	digest := sha256.Sum256([]byte(strings.TrimSpace(workspaceID) + "\x00" + strings.TrimSpace(policyKey) + "\x00" + strings.TrimSpace(sourceTable) + "\x00" + strings.TrimSpace(resourceID)))
+func archiveArtifactID(tenantID, sourceTable, resourceID, policyKey string) string {
+	digest := sha256.Sum256([]byte(strings.TrimSpace(tenantID) + "\x00" + strings.TrimSpace(policyKey) + "\x00" + strings.TrimSpace(sourceTable) + "\x00" + strings.TrimSpace(resourceID)))
 	return "lifecycle_archive_" + hex.EncodeToString(digest[:])
 }
 
-func (s *Store) Archived(ctx context.Context, workspaceID, sourceTable, resourceID, policyKey string) (bool, error) {
-	workspaceID, sourceTable = strings.TrimSpace(workspaceID), strings.TrimSpace(sourceTable)
+func (s *Store) Archived(ctx context.Context, tenantID, sourceTable, resourceID, policyKey string) (bool, error) {
+	tenantID, sourceTable = strings.TrimSpace(tenantID), strings.TrimSpace(sourceTable)
 	resourceID, policyKey = strings.TrimSpace(resourceID), strings.TrimSpace(policyKey)
-	if s == nil || s.artifacts == nil || workspaceID == "" || sourceTable == "" || resourceID == "" || policyKey == "" {
+	if s == nil || s.artifacts == nil || tenantID == "" || sourceTable == "" || resourceID == "" || policyKey == "" {
 		return false, fmt.Errorf("shared Lifecycle archive identity is required")
 	}
-	value, found, err := s.artifacts.ByID(ctx, workspaceID, archiveArtifactID(workspaceID, sourceTable, resourceID, policyKey))
+	value, found, err := s.artifacts.ByID(ctx, tenantID, archiveArtifactID(tenantID, sourceTable, resourceID, policyKey))
 	if err != nil || !found {
 		return false, err
 	}
 	if value.Owner != sharedartifact.OwnerLifecycle || value.Kind != "archive" || value.Status != sharedartifact.StatusAvailable {
 		return false, nil
 	}
-	bindings, err := s.artifacts.Bindings(ctx, workspaceID, value.ArtifactID)
+	bindings, err := s.artifacts.Bindings(ctx, tenantID, value.ArtifactID)
 	if err != nil {
 		return false, err
 	}
@@ -74,18 +74,18 @@ func (s *Store) Archived(ctx context.Context, workspaceID, sourceTable, resource
 }
 
 func (s *Store) ArchivePayload(ctx context.Context, owner string, job modulehost.RetentionArchiveJob, policy modulehost.RetentionArchivePolicy, sourceTable, resourceID string, payload []byte) (created bool, err error) {
-	owner, job.JobID, job.WorkspaceID = strings.TrimSpace(owner), strings.TrimSpace(job.JobID), strings.TrimSpace(job.WorkspaceID)
+	owner, job.JobID, job.TenantID = strings.TrimSpace(owner), strings.TrimSpace(job.JobID), strings.TrimSpace(job.TenantID)
 	policy.Key, policy.Version = strings.TrimSpace(policy.Key), strings.TrimSpace(policy.Version)
 	sourceTable, resourceID = strings.TrimSpace(sourceTable), strings.TrimSpace(resourceID)
-	if s == nil || s.artifacts == nil || s.content == nil || owner == "" || job.JobID == "" || job.WorkspaceID == "" || policy.Key == "" || policy.Version == "" || sourceTable == "" || resourceID == "" || len(payload) == 0 {
+	if s == nil || s.artifacts == nil || s.content == nil || owner == "" || job.JobID == "" || job.TenantID == "" || policy.Key == "" || policy.Version == "" || sourceTable == "" || resourceID == "" || len(payload) == 0 {
 		return false, fmt.Errorf("shared Lifecycle archive payload command is invalid")
 	}
-	if exists, readErr := s.Archived(ctx, job.WorkspaceID, sourceTable, resourceID, policy.Key); readErr != nil || exists {
+	if exists, readErr := s.Archived(ctx, job.TenantID, sourceTable, resourceID, policy.Key); readErr != nil || exists {
 		return false, readErr
 	}
 
-	artifactID := archiveArtifactID(job.WorkspaceID, sourceTable, resourceID, policy.Key)
-	content, err := s.content.PutImmutable(ctx, job.WorkspaceID, artifactID, payload)
+	artifactID := archiveArtifactID(job.TenantID, sourceTable, resourceID, policy.Key)
+	content, err := s.content.PutImmutable(ctx, job.TenantID, artifactID, payload)
 	if err != nil {
 		return false, err
 	}
@@ -96,11 +96,11 @@ func (s *Store) ArchivePayload(ctx context.Context, owner string, job modulehost
 		if err == nil {
 			return
 		}
-		value, found, readErr := s.artifacts.ByID(context.WithoutCancel(ctx), job.WorkspaceID, artifactID)
+		value, found, readErr := s.artifacts.ByID(context.WithoutCancel(ctx), job.TenantID, artifactID)
 		if readErr == nil && found && value.StorageReference == content.Reference {
 			return
 		}
-		_ = s.content.Delete(context.WithoutCancel(ctx), job.WorkspaceID, content.Reference)
+		_ = s.content.Delete(context.WithoutCancel(ctx), job.TenantID, content.Reference)
 	}()
 
 	digest := sha256.Sum256(payload)
@@ -119,7 +119,7 @@ func (s *Store) ArchivePayload(ctx context.Context, owner string, job modulehost
 		archivedAt = time.Now().UTC()
 	}
 	value := sharedartifact.Artifact{
-		ArtifactID: artifactID, WorkspaceID: job.WorkspaceID, Owner: sharedartifact.OwnerLifecycle, Kind: "archive", IdempotencyKey: artifactID,
+		ArtifactID: artifactID, TenantID: job.TenantID, Owner: sharedartifact.OwnerLifecycle, Kind: "archive", IdempotencyKey: artifactID,
 		CreatedBy: "notification_retention", Filename: artifactID + ".json", MediaType: "application/json",
 		ContentSHA256: content.SHA256, SizeBytes: content.Size, StorageReference: content.Reference,
 		Status: sharedartifact.StatusAvailable, ScanStatus: sharedartifact.ScanNotRequired, Metadata: metadata,
@@ -130,7 +130,7 @@ func (s *Store) ArchivePayload(ctx context.Context, owner string, job modulehost
 		return false, fmt.Errorf("register shared Lifecycle archive Artifact: %w", err)
 	}
 	jobBinding := sharedartifact.Binding{
-		WorkspaceID: job.WorkspaceID, ArtifactID: artifactID, Owner: sharedartifact.OwnerLifecycle,
+		TenantID: job.TenantID, ArtifactID: artifactID, Owner: sharedartifact.OwnerLifecycle,
 		Kind: sharedartifact.BindingJob, ResourceType: "lifecycle.cleanup_job", ResourceID: job.JobID,
 		Metadata: json.RawMessage(`{}`), CreatedAt: archivedAt,
 	}
@@ -139,7 +139,7 @@ func (s *Store) ArchivePayload(ctx context.Context, owner string, job modulehost
 		return false, fmt.Errorf("bind shared Lifecycle archive job Artifact: %w", err)
 	}
 	sourceBinding := sharedartifact.Binding{
-		WorkspaceID: job.WorkspaceID, ArtifactID: artifactID, Owner: sharedartifact.OwnerLifecycle,
+		TenantID: job.TenantID, ArtifactID: artifactID, Owner: sharedartifact.OwnerLifecycle,
 		Kind: sharedartifact.BindingObjectField, ResourceType: sourceTable, ResourceID: resourceID, FieldKey: policy.Key,
 		Metadata: json.RawMessage(`{}`), CreatedAt: archivedAt,
 	}

@@ -6,23 +6,23 @@ import (
 )
 
 var (
-	ErrWorkspaceIDRequired = errors.New("notification: workspace id is required")
-	ErrUserIDRequired      = errors.New("notification: user id is required")
+	ErrTenantIDRequired = errors.New("notification: tenant id is required")
+	ErrUserIDRequired   = errors.New("notification: user id is required")
 )
 
-// WorkspaceID is the tenant boundary carried by every workspace-owned value.
+// TenantID is the tenant boundary carried by every tenant-owned value.
 // It is deliberately independent of a host identity aggregate.
-type WorkspaceID string
+type TenantID string
 
-func NewWorkspaceID(value string) (WorkspaceID, error) {
+func NewTenantID(value string) (TenantID, error) {
 	value = strings.TrimSpace(value)
 	if value == "" {
-		return "", ErrWorkspaceIDRequired
+		return "", ErrTenantIDRequired
 	}
-	return WorkspaceID(value), nil
+	return TenantID(value), nil
 }
 
-func (id WorkspaceID) String() string { return string(id) }
+func (id TenantID) String() string { return string(id) }
 
 // UserID identifies a recipient or actor without importing a host user model.
 type UserID string

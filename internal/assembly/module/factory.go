@@ -63,7 +63,7 @@ func (f *Factory) openHosted(ctx context.Context, application notificationsdk.Ap
 	if mode != notificationsdk.DeploymentModeModule && mode != notificationsdk.DeploymentModeSaaS {
 		return nil, fmt.Errorf("notification deployment mode %q is unsupported", mode)
 	}
-	if host == nil || host.Database() == nil || host.Dialect() == nil || host.Migrations() == nil || host.WorkspaceScope() == nil || host.QueueScopes() == nil || host.Identity() == nil || host.Identity().Principals() == nil || host.Clock() == nil || strings.TrimSpace(host.WorkerID()) == "" || host.WorkNotifier() == nil || host.RecipientResolver() == nil || host.DeliveryGateway() == nil {
+	if host == nil || host.Database() == nil || host.Dialect() == nil || host.Migrations() == nil || host.TenantScope() == nil || host.QueueScopes() == nil || host.Identity() == nil || host.Identity().Principals() == nil || host.Clock() == nil || strings.TrimSpace(host.WorkerID()) == "" || host.WorkNotifier() == nil || host.RecipientResolver() == nil || host.DeliveryGateway() == nil {
 		return nil, fmt.Errorf("notification Module host is incomplete")
 	}
 	archiveHost, ok := host.(modulehost.RetentionArchiveStoreHost)
@@ -86,7 +86,7 @@ func (f *Factory) openHosted(ctx context.Context, application notificationsdk.Ap
 	}
 	installationID := strings.TrimSpace(application.ApplicationKey)
 	if mode == notificationsdk.DeploymentModeSaaS {
-		installationID = "notification-saas:" + strings.TrimSpace(application.WorkspaceID) + ":" + installationID
+		installationID = "notification-saas:" + strings.TrimSpace(application.TenantID) + ":" + installationID
 	}
 	definitionKernel, err := shareddefinition.Open(ctx, installationID, host.Database(), host.Dialect(), host.Migrations())
 	if err != nil {
@@ -101,7 +101,7 @@ func (f *Factory) openHosted(ctx context.Context, application notificationsdk.Ap
 	if err != nil {
 		return nil, err
 	}
-	store, err := sqlstore.New(sqlstore.Config{Database: host.Database(), Dialect: host.Dialect(), WorkspaceScope: workspaceScopeAdapter{host.WorkspaceScope()}, QueueScopes: queueScopeAdapter{host.QueueScopes()}, Clock: host.Clock(), WorkspaceID: notification.WorkspaceID(application.WorkspaceID), DefinitionStore: definitions, OperationStore: operations, ControlStore: operations, ArchiveStore: archiveHost.RetentionArchiveStore()})
+	store, err := sqlstore.New(sqlstore.Config{Database: host.Database(), Dialect: host.Dialect(), TenantScope: tenantScopeAdapter{host.TenantScope()}, QueueScopes: queueScopeAdapter{host.QueueScopes()}, Clock: host.Clock(), TenantID: notification.TenantID(application.TenantID), DefinitionStore: definitions, OperationStore: operations, ControlStore: operations, ArchiveStore: archiveHost.RetentionArchiveStore()})
 	if err != nil {
 		return nil, err
 	}
@@ -113,7 +113,7 @@ func (f *Factory) openHosted(ctx context.Context, application notificationsdk.Ap
 	if monitoringHost, ok := host.(notificationMonitoringRuntimeHost); ok && monitoringHost.NotificationMonitoringRuntime() != nil {
 		monitoringRuntime = monitoringHost.NotificationMonitoringRuntime()
 	}
-	monitoringPersistence, err := monitoringstore.New(host.Database(), host.Dialect(), application.WorkspaceID, host.WorkerID(), false)
+	monitoringPersistence, err := monitoringstore.New(host.Database(), host.Dialect(), application.TenantID, host.WorkerID(), false)
 	if err != nil {
 		return nil, err
 	}
@@ -172,7 +172,7 @@ func (f *Factory) openHosted(ctx context.Context, application notificationsdk.Ap
 	publicationProcessor, err := apptemplate.NewPublicationProcessor(apptemplate.PublicationProcessorDependencies{
 		Store: store, Manager: templateManager, Clock: host.Clock(), WorkerID: host.WorkerID(), WorkNotifier: notifier,
 		AuthorizeResumed: func(ctx context.Context, actor string) (bool, error) {
-			resolution, err := host.Identity().Principals().Resolve(requestcontext.WithWorkspaceID(ctx, application.WorkspaceID), identitysdk.PrincipalResolutionRequest{
+			resolution, err := host.Identity().Principals().Resolve(requestcontext.WithTenantID(ctx, application.TenantID), identitysdk.PrincipalResolutionRequest{
 				SubjectID: identitysdk.SubjectID(strings.TrimSpace(actor)),
 			})
 			if err != nil {
@@ -180,7 +180,7 @@ func (f *Factory) openHosted(ctx context.Context, application notificationsdk.Ap
 			}
 			principal := resolution.Principal
 			principal.AccessBundle = &resolution.AccessBundle
-			return principal.Known && principal.WorkspaceID == application.WorkspaceID && principal.UserID == strings.TrimSpace(actor) && principal.HasPermission(notificationapplication.ActionPublicationsApprove), nil
+			return principal.Known && principal.TenantID == application.TenantID && principal.UserID == strings.TrimSpace(actor) && principal.HasPermission(notificationapplication.ActionPublicationsApprove), nil
 		},
 	})
 	if err != nil {

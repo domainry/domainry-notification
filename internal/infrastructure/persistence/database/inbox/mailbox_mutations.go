@@ -27,14 +27,14 @@ func (s *Store) updateInboxPersonalState(ctx context.Context, queryValue inbox.Q
 	if err != nil {
 		return inbox.Item{}, false, err
 	}
-	if err := s.requireWorkspace(queryValue.WorkspaceID); err != nil {
+	if err := s.requireTenant(queryValue.TenantID); err != nil {
 		return inbox.Item{}, false, err
 	}
 	itemID = strings.TrimSpace(itemID)
 	if itemID == "" || strings.TrimSpace(updatedAt) == "" {
 		return inbox.Item{}, false, fmt.Errorf("notification inbox mutation identity and timestamp are required")
 	}
-	ctx = s.workspaceScope.Context(ctx, queryValue.WorkspaceID)
+	ctx = s.tenantScope.Context(ctx, queryValue.TenantID)
 	tx, err := s.Database.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
 	if err != nil {
 		return inbox.Item{}, false, err
@@ -45,7 +45,7 @@ func (s *Store) updateInboxPersonalState(ctx context.Context, queryValue inbox.Q
 		return inbox.Item{}, found, err
 	}
 	predicate := query.And(mailboxAccessPredicate(queryValue), query.Equal("item_id", itemID))
-	statement, args, err := query.NewWorkspaceUpdateBuilder(s.Renderer, "_notification_inbox_items", queryValue.WorkspaceID.String()).Set(column, notification.TimestampMillis(value)).Set("updated_at", notification.TimestampMillis(updatedAt)).Where(predicate).Build()
+	statement, args, err := query.NewTenantUpdateBuilder(s.Renderer, "_notification_inbox_items", queryValue.TenantID.String()).Set(column, notification.TimestampMillis(value)).Set("updated_at", notification.TimestampMillis(updatedAt)).Where(predicate).Build()
 	if err != nil {
 		return inbox.Item{}, false, err
 	}
@@ -75,17 +75,17 @@ func (s *Store) MarkAllRead(ctx context.Context, queryValue inbox.Query, readAt 
 	if err != nil {
 		return 0, err
 	}
-	if err := s.requireWorkspace(queryValue.WorkspaceID); err != nil {
+	if err := s.requireTenant(queryValue.TenantID); err != nil {
 		return 0, err
 	}
 	readAt = strings.TrimSpace(readAt)
 	if readAt == "" {
 		return 0, fmt.Errorf("notification inbox read timestamp is required")
 	}
-	ctx = s.workspaceScope.Context(ctx, queryValue.WorkspaceID)
+	ctx = s.tenantScope.Context(ctx, queryValue.TenantID)
 	readAtMillis := notification.TimestampMillis(readAt)
 	predicate := query.And(mailboxPredicate(queryValue, false), query.Equal("read_at", int64(0)), query.LessThanOrEqual("updated_at", readAtMillis))
-	statement, args, err := query.NewWorkspaceUpdateBuilder(s.Renderer, "_notification_inbox_items", queryValue.WorkspaceID.String()).Set("read_at", readAtMillis).Set("updated_at", readAtMillis).Where(predicate).Build()
+	statement, args, err := query.NewTenantUpdateBuilder(s.Renderer, "_notification_inbox_items", queryValue.TenantID.String()).Set("read_at", readAtMillis).Set("updated_at", readAtMillis).Where(predicate).Build()
 	if err != nil {
 		return 0, err
 	}
@@ -102,14 +102,14 @@ func (s *Store) AcknowledgeAlert(ctx context.Context, queryValue inbox.Query, it
 	if err != nil {
 		return inbox.Item{}, false, err
 	}
-	if err := s.requireWorkspace(queryValue.WorkspaceID); err != nil {
+	if err := s.requireTenant(queryValue.TenantID); err != nil {
 		return inbox.Item{}, false, err
 	}
 	itemID, acknowledgedAt = strings.TrimSpace(itemID), strings.TrimSpace(acknowledgedAt)
 	if itemID == "" || actor == "" || actor != queryValue.ViewerUserID || acknowledgedAt == "" {
 		return inbox.Item{}, false, fmt.Errorf("notification alert acknowledgement identity is invalid")
 	}
-	ctx = s.workspaceScope.Context(ctx, queryValue.WorkspaceID)
+	ctx = s.tenantScope.Context(ctx, queryValue.TenantID)
 	tx, err := s.Database.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
 	if err != nil {
 		return inbox.Item{}, false, err
@@ -124,7 +124,7 @@ func (s *Store) AcknowledgeAlert(ctx context.Context, queryValue inbox.Query, it
 	}
 	if item.AlertState != inbox.AlertAcknowledged {
 		acknowledgedAtMillis := notification.TimestampMillis(acknowledgedAt)
-		groupUpdate, groupArgs, buildErr := query.NewWorkspaceUpdateBuilder(s.Renderer, "_notification_alert_groups", item.WorkspaceID.String()).Set("state", string(inbox.AlertAcknowledged)).Set("acknowledged_at", acknowledgedAtMillis).Set("acknowledged_by", actor.String()).Set("updated_at", acknowledgedAtMillis).Where(query.And(query.Equal("recipient_user_id", item.RecipientUserID.String()), query.Equal("group_key", item.GroupKey), query.Equal("state", "firing"))).Build()
+		groupUpdate, groupArgs, buildErr := query.NewTenantUpdateBuilder(s.Renderer, "_notification_alert_groups", item.TenantID.String()).Set("state", string(inbox.AlertAcknowledged)).Set("acknowledged_at", acknowledgedAtMillis).Set("acknowledged_by", actor.String()).Set("updated_at", acknowledgedAtMillis).Where(query.And(query.Equal("recipient_user_id", item.RecipientUserID.String()), query.Equal("group_key", item.GroupKey), query.Equal("state", "firing"))).Build()
 		if buildErr != nil {
 			return inbox.Item{}, false, buildErr
 		}
@@ -140,7 +140,7 @@ func (s *Store) AcknowledgeAlert(ctx context.Context, queryValue inbox.Query, it
 			return inbox.Item{}, false, mutation.MutationConflict("notification_alert_group", item.GroupKey, mutation.MutationConflictOptimistic, nil)
 		}
 		itemPredicate := query.And(query.Equal("recipient_user_id", item.RecipientUserID.String()), query.Equal("item_id", item.ItemID))
-		itemUpdate, itemArgs, buildErr := query.NewWorkspaceUpdateBuilder(s.Renderer, "_notification_inbox_items", item.WorkspaceID.String()).Set("alert_state", string(inbox.AlertAcknowledged)).Set("updated_at", acknowledgedAtMillis).Where(itemPredicate).Build()
+		itemUpdate, itemArgs, buildErr := query.NewTenantUpdateBuilder(s.Renderer, "_notification_inbox_items", item.TenantID.String()).Set("alert_state", string(inbox.AlertAcknowledged)).Set("updated_at", acknowledgedAtMillis).Where(itemPredicate).Build()
 		if buildErr != nil {
 			return inbox.Item{}, false, buildErr
 		}

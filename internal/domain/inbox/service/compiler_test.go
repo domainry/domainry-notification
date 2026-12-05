@@ -31,7 +31,7 @@ func TestCompilerProducesRetryStableDurableEvent(t *testing.T) {
 		t.Fatal(err)
 	}
 	intent := inbox.Intent{
-		WorkspaceID: "workspace-1", SourceEventID: "task-1:opened", EventType: eventType.Key, RecipientUserIDs: []notification.UserID{"user-1"}, AudienceResolverKeys: []string{"workflow_task_assignee"},
+		TenantID: "tenant-1", SourceEventID: "task-1:opened", EventType: eventType.Key, RecipientUserIDs: []notification.UserID{"user-1"}, AudienceResolverKeys: []string{"workflow_task_assignee"},
 		SubjectType: "workflow_task", SubjectID: "task-1", OccurredAt: "2026-08-24T00:00:00Z", Locale: "en_US",
 		Variables: map[string]any{"task_title": "Approve order"},
 	}
@@ -67,7 +67,7 @@ func TestCompilerRejectsUnregisteredAudienceResolver(t *testing.T) {
 	}
 	compiler, _ := inbox.NewCompiler(catalog, validator, fixedClock{value: time.Now()})
 	_, err = compiler.Compile(inbox.Intent{
-		WorkspaceID: "workspace-1", SourceEventID: "source-1", EventType: eventType.Key, AudienceResolverKeys: []string{"unknown_resolver"}, OccurredAt: time.Now().UTC().Format(time.RFC3339Nano),
+		TenantID: "tenant-1", SourceEventID: "source-1", EventType: eventType.Key, AudienceResolverKeys: []string{"unknown_resolver"}, OccurredAt: time.Now().UTC().Format(time.RFC3339Nano),
 		Variables: map[string]any{"task_title": "Task"},
 	})
 	if notification.ErrorCode(err) != "backend.notification.inbox_audience_resolver_not_allowed" {

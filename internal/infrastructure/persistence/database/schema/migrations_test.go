@@ -250,7 +250,7 @@ func TestSchemaMigrationStatementsDoNotLeakMutableState(t *testing.T) {
 }
 
 func TestApplicationSchemaMigrationsPersistExactOwnership(t *testing.T) {
-	scope := ApplicationScope{WorkspaceID: "workspace-one", ApplicationKey: "application-one"}
+	scope := ApplicationScope{TenantID: "tenant-one", ApplicationKey: "application-one"}
 	migrations, err := testApplicationSchemaMigrations("sqlite", "", "app_one_", scope)
 	if err != nil {
 		t.Fatal(err)
@@ -270,24 +270,24 @@ func TestApplicationSchemaMigrationsPersistExactOwnership(t *testing.T) {
 			}
 		}
 	}
-	if _, err := db.Exec(`INSERT INTO app_one__notification_events (event_id, workspace_id, source, source_event_id, status, payload_json, occurred_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, "event-one", scope.WorkspaceID, "test", "source-event-one", "pending", `{}`, int64(1), int64(1), int64(1)); err != nil {
+	if _, err := db.Exec(`INSERT INTO app_one__notification_events (event_id, tenant_id, source, source_event_id, status, payload_json, occurred_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, "event-one", scope.TenantID, "test", "source-event-one", "pending", `{}`, int64(1), int64(1), int64(1)); err != nil {
 		t.Fatal(err)
 	}
-	var workspaceID, applicationKey string
-	if err := db.QueryRow(`SELECT workspace_id, application_key FROM app_one__notification_events WHERE event_id = ?`, "event-one").Scan(&workspaceID, &applicationKey); err != nil {
+	var tenantID, applicationKey string
+	if err := db.QueryRow(`SELECT tenant_id, application_key FROM app_one__notification_events WHERE event_id = ?`, "event-one").Scan(&tenantID, &applicationKey); err != nil {
 		t.Fatal(err)
 	}
-	if workspaceID != scope.WorkspaceID || applicationKey != scope.ApplicationKey {
-		t.Fatalf("ownership=(%q,%q), want (%q,%q)", workspaceID, applicationKey, scope.WorkspaceID, scope.ApplicationKey)
+	if tenantID != scope.TenantID || applicationKey != scope.ApplicationKey {
+		t.Fatalf("ownership=(%q,%q), want (%q,%q)", tenantID, applicationKey, scope.TenantID, scope.ApplicationKey)
 	}
 }
 
 func TestApplicationSchemaMigrationsUseDistinctPhysicalNamespaces(t *testing.T) {
-	left, err := testApplicationSchemaMigrations("sqlite", "", "left_", ApplicationScope{WorkspaceID: "workspace", ApplicationKey: "left"})
+	left, err := testApplicationSchemaMigrations("sqlite", "", "left_", ApplicationScope{TenantID: "tenant", ApplicationKey: "left"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	right, err := testApplicationSchemaMigrations("sqlite", "", "right_", ApplicationScope{WorkspaceID: "workspace", ApplicationKey: "right"})
+	right, err := testApplicationSchemaMigrations("sqlite", "", "right_", ApplicationScope{TenantID: "tenant", ApplicationKey: "right"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -303,7 +303,7 @@ func TestApplicationSchemaMigrationsUseDistinctPhysicalNamespaces(t *testing.T) 
 func TestApplicationSchemaMigrationsRequireExactScope(t *testing.T) {
 	for _, scope := range []ApplicationScope{
 		{ApplicationKey: "application"},
-		{WorkspaceID: "workspace"},
+		{TenantID: "tenant"},
 	} {
 		if _, err := testApplicationSchemaMigrations("sqlite", "", "app_", scope); err == nil {
 			t.Fatalf("expected incomplete scope error for %+v", scope)

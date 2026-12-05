@@ -92,8 +92,8 @@ func (p *Processor) ProcessDue(ctx context.Context, limit int) (int, error) {
 	return processed, nil
 }
 
-func (p *Processor) Process(ctx context.Context, workspaceID notification.WorkspaceID, planID string) (bool, error) {
-	plan, found, err := p.plans.GetPlan(ctx, workspaceID, strings.TrimSpace(planID))
+func (p *Processor) Process(ctx context.Context, tenantID notification.TenantID, planID string) (bool, error) {
+	plan, found, err := p.plans.GetPlan(ctx, tenantID, strings.TrimSpace(planID))
 	if err != nil || !found {
 		return false, err
 	}
@@ -143,7 +143,7 @@ func (p *Processor) processImmediate(ctx context.Context, candidate Plan, now ti
 }
 
 func (p *Processor) claimDeliverable(ctx context.Context, candidate Plan, now time.Time) (Plan, bool, error) {
-	claimed, found, err := p.plans.ClaimPlan(ctx, candidate.WorkspaceID, candidate.DeliveryID, p.workerID, notification.Timestamp(now), notification.Timestamp(now.Add(planLeaseDuration)))
+	claimed, found, err := p.plans.ClaimPlan(ctx, candidate.TenantID, candidate.DeliveryID, p.workerID, notification.Timestamp(now), notification.Timestamp(now.Add(planLeaseDuration)))
 	if err != nil || !found {
 		return claimed, found, err
 	}
@@ -218,14 +218,14 @@ func (p *Processor) processDigest(ctx context.Context, candidates []Plan, now ti
 
 func (p *Processor) dispatch(ctx context.Context, plan Plan, now time.Time) (DispatchReceipt, error) {
 	decision, err := p.policy.EvaluateDelivery(ctx, Evaluation{
-		WorkspaceID: plan.WorkspaceID, TemplateKey: plan.TemplateKey, Channel: plan.Channel,
+		TenantID: plan.TenantID, TemplateKey: plan.TemplateKey, Channel: plan.Channel,
 		Recipients: append([]notification.UserID(nil), plan.RecipientUserIDs...), DedupeKey: plan.DedupeKey, ReservationKey: planDispatchKey(plan),
 	})
 	if err != nil {
 		return DispatchReceipt{}, err
 	}
 	content, err := p.renderer.Render(ctx, template.RenderRequest{
-		WorkspaceID: plan.WorkspaceID, TemplateKey: plan.TemplateKey, Locale: plan.Locale,
+		TenantID: plan.TenantID, TemplateKey: plan.TemplateKey, Locale: plan.Locale,
 		Recipients: append([]notification.UserID(nil), plan.RecipientUserIDs...), Variables: cloneVariables(plan.Variables),
 		Metadata: map[string]any{"notification_event_id": plan.EventID, "notification_channel_plan_id": planDispatchKey(plan), "dedupe_key": plan.DedupeKey},
 	})
@@ -237,7 +237,7 @@ func (p *Processor) dispatch(ctx context.Context, plan Plan, now time.Time) (Dis
 		return DispatchReceipt{}, err
 	}
 	return p.dispatcher.Dispatch(ctx, DispatchRequest{
-		WorkspaceID: plan.WorkspaceID, PlanID: planDispatchKey(plan), EventID: plan.EventID, Channel: plan.Channel,
+		TenantID: plan.TenantID, PlanID: planDispatchKey(plan), EventID: plan.EventID, Channel: plan.Channel,
 		ConnectorKey: plan.ConnectorKey, ConnectionKey: plan.ConnectionKey, Operation: plan.Operation,
 		DeduplicationKey: planDispatchKey(plan), Content: content, Decision: decision, Fallbacks: fallbacks, CreatedAt: now,
 	})
@@ -247,7 +247,7 @@ func (p *Processor) renderFallbacks(ctx context.Context, plan Plan, content temp
 	result := make([]DispatchFallback, 0, len(content.Fallbacks))
 	for _, fallback := range content.Fallbacks {
 		rendered, err := p.renderer.Render(ctx, template.RenderRequest{
-			WorkspaceID: plan.WorkspaceID, TemplateKey: fallback.TemplateKey, Locale: plan.Locale,
+			TenantID: plan.TenantID, TemplateKey: fallback.TemplateKey, Locale: plan.Locale,
 			Recipients: append([]notification.UserID(nil), plan.RecipientUserIDs...), Variables: cloneVariables(plan.Variables),
 			Metadata: map[string]any{"notification_event_id": plan.EventID, "notification_channel_plan_id": planDispatchKey(plan), "dedupe_key": plan.DedupeKey},
 		})
@@ -313,7 +313,7 @@ func digestCandidates(plans []Plan, first Plan, consumed map[string]bool) []Plan
 		if len(result) >= maximum {
 			break
 		}
-		if !consumed[plan.DeliveryID] && plan.WorkspaceID == first.WorkspaceID && plan.DeliveryMode == "digest" && plan.DigestKey == first.DigestKey &&
+		if !consumed[plan.DeliveryID] && plan.TenantID == first.TenantID && plan.DeliveryMode == "digest" && plan.DigestKey == first.DigestKey &&
 			plan.NextAttemptAt == first.NextAttemptAt && plan.Channel == first.Channel && plan.TemplateKey == first.TemplateKey && plan.Locale == first.Locale &&
 			plan.ConnectorKey == first.ConnectorKey && plan.ConnectionKey == first.ConnectionKey && plan.Operation == first.Operation && sameRecipients(plan.RecipientUserIDs, first.RecipientUserIDs) {
 			result = append(result, plan)

@@ -26,7 +26,7 @@ func (store *eventStore) Enqueue(context.Context, inbox.Event) (inbox.Event, boo
 func (store *eventStore) ListDue(context.Context, string, int) ([]inbox.Event, error) {
 	return []inbox.Event{store.event}, nil
 }
-func (store *eventStore) Claim(context.Context, notification.WorkspaceID, string, string, string, string) (inbox.Event, bool, error) {
+func (store *eventStore) Claim(context.Context, notification.TenantID, string, string, string, string) (inbox.Event, bool, error) {
 	return store.event, true, nil
 }
 func (store *eventStore) Materialize(_ context.Context, event inbox.Event, _ []inbox.Item) error {
@@ -40,17 +40,17 @@ func (store *eventStore) Retry(context.Context, inbox.Event, string, string, str
 
 func TestProcessorSplitsNativePushPlansPerRecipient(t *testing.T) {
 	store := &eventStore{event: inbox.Event{
-		EventID: "event-1", WorkspaceID: "workspace-1", RecipientUserIDs: []notification.UserID{"user-1", "user-2"},
+		EventID: "event-1", TenantID: "tenant-1", RecipientUserIDs: []notification.UserID{"user-1", "user-2"},
 		ChannelPlans: []delivery.Plan{
-			{DeliveryID: "native-1", WorkspaceID: "workspace-1", EventID: "event-1", Channel: "native_push", TemplateKey: "event.fcm", Status: "queued"},
-			{DeliveryID: "email-1", WorkspaceID: "workspace-1", EventID: "event-1", Channel: "email", TemplateKey: "event.email", Status: "queued"},
+			{DeliveryID: "native-1", TenantID: "tenant-1", EventID: "event-1", Channel: "native_push", TemplateKey: "event.fcm", Status: "queued"},
+			{DeliveryID: "email-1", TenantID: "tenant-1", EventID: "event-1", Channel: "email", TemplateKey: "event.email", Status: "queued"},
 		},
 	}}
 	processor, err := inbox.NewProcessor(inbox.ProcessorDependencies{Events: store, Clock: fixedClock{now: time.Now()}, WorkerID: "worker-1"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	completed, err := processor.Process(t.Context(), store.event.WorkspaceID, store.event.EventID)
+	completed, err := processor.Process(t.Context(), store.event.TenantID, store.event.EventID)
 	if err != nil || !completed || len(store.materialized.ChannelPlans) != 3 {
 		t.Fatalf("completed=%v plans=%+v err=%v", completed, store.materialized.ChannelPlans, err)
 	}
@@ -92,13 +92,13 @@ func TestProcessorLogsRetryAndDeadLetterAfterPersistence(t *testing.T) {
 			t.Cleanup(func() { zap.ReplaceGlobals(previous) })
 
 			store := &eventStore{event: inbox.Event{
-				EventID: "event-1", WorkspaceID: "workspace-1", AudienceResolverKeys: []string{"owners"}, AttemptCount: test.attempts,
+				EventID: "event-1", TenantID: "tenant-1", AudienceResolverKeys: []string{"owners"}, AttemptCount: test.attempts,
 			}}
 			processor, err := inbox.NewProcessor(inbox.ProcessorDependencies{Events: store, Clock: fixedClock{now: time.Now()}, WorkerID: "worker-1", Audiences: audienceFailure{}})
 			if err != nil {
 				t.Fatal(err)
 			}
-			completed, err := processor.Process(t.Context(), store.event.WorkspaceID, store.event.EventID)
+			completed, err := processor.Process(t.Context(), store.event.TenantID, store.event.EventID)
 			if err != nil || completed || store.retried != test.wantRetry || store.deadLetter != test.wantFailed {
 				t.Fatalf("completed=%v retried=%v dead=%v err=%v", completed, store.retried, store.deadLetter, err)
 			}

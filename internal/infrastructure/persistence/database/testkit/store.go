@@ -23,7 +23,7 @@ import (
 
 type scope struct{}
 
-func (scope) Context(ctx context.Context, _ notification.WorkspaceID) context.Context { return ctx }
+func (scope) Context(ctx context.Context, _ notification.TenantID) context.Context { return ctx }
 
 type clock struct{ value time.Time }
 
@@ -31,10 +31,10 @@ func (c clock) Now() time.Time { return c.value }
 
 type queueScopes struct{}
 
-func (*queueScopes) Register(context.Context, sqlhost.Executor, notification.WorkKind, notification.WorkspaceID, string) error {
+func (*queueScopes) Register(context.Context, sqlhost.Executor, notification.WorkKind, notification.TenantID, string) error {
 	return nil
 }
-func (*queueScopes) Workspaces(context.Context, sqlhost.Queryer, notification.WorkKind, int) ([]notification.WorkspaceID, error) {
+func (*queueScopes) Tenants(context.Context, sqlhost.Queryer, notification.WorkKind, int) ([]notification.TenantID, error) {
 	return nil, nil
 }
 
@@ -125,8 +125,8 @@ func OpenMigratedWithArtifactContent(t *testing.T) (*sql.DB, *sqlstore.Store, *a
 		t.Fatal(err)
 	}
 	store, err := sqlstore.New(sqlstore.Config{
-		Database: database, Dialect: dialect, WorkspaceScope: scope{}, QueueScopes: &queueScopes{},
-		Clock: clock{value: time.Date(2026, 8, 24, 2, 0, 0, 0, time.UTC)}, WorkspaceID: "workspace-1",
+		Database: database, Dialect: dialect, TenantScope: scope{}, QueueScopes: &queueScopes{},
+		Clock: clock{value: time.Date(2026, 8, 24, 2, 0, 0, 0, time.UTC)}, TenantID: "tenant-1",
 		DefinitionStore: metadatasdk.AdaptDefinitionStore(definitionKernel), OperationStore: operations, ControlStore: operations, ArchiveStore: archives,
 	})
 	if err != nil {

@@ -89,11 +89,11 @@ func TestModuleUsesTaggedDependencies(t *testing.T) {
 	}
 }
 
-func TestWorkspaceTablesCannotUseSystemBuilders(t *testing.T) {
+func TestTenantTablesCannotUseSystemBuilders(t *testing.T) {
 	root := repositoryRoot(t)
-	workspaceTables := map[string]bool{}
+	tenantTables := map[string]bool{}
 	for _, table := range storeschema.SchemaOwnership() {
-		workspaceTables[table.Name] = table.WorkspaceScope == schemaownership.ScopeWorkspace
+		tenantTables[table.Name] = table.TenantScope == schemaownership.ScopeTenant
 	}
 	files, err := filepath.Glob(filepath.Join(root, "internal", "infrastructure", "persistence", "database", "**", "*.go"))
 	if err != nil {
@@ -120,7 +120,7 @@ func TestWorkspaceTablesCannotUseSystemBuilders(t *testing.T) {
 				return true
 			}
 			selector, ok := call.Fun.(*ast.SelectorExpr)
-			if !ok || !strings.HasPrefix(selector.Sel.Name, "New") || !strings.HasSuffix(selector.Sel.Name, "Builder") || strings.Contains(selector.Sel.Name, "Workspace") {
+			if !ok || !strings.HasPrefix(selector.Sel.Name, "New") || !strings.HasSuffix(selector.Sel.Name, "Builder") || strings.Contains(selector.Sel.Name, "Tenant") {
 				return true
 			}
 			tableLiteral, ok := call.Args[1].(*ast.BasicLit)
@@ -128,8 +128,8 @@ func TestWorkspaceTablesCannotUseSystemBuilders(t *testing.T) {
 				return true
 			}
 			table, err := strconv.Unquote(tableLiteral.Value)
-			if err == nil && workspaceTables[table] {
-				t.Errorf("workspace table %q uses system builder %s in %s", table, selector.Sel.Name, name)
+			if err == nil && tenantTables[table] {
+				t.Errorf("tenant table %q uses system builder %s in %s", table, selector.Sel.Name, name)
 			}
 			return true
 		})

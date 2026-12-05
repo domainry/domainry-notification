@@ -21,12 +21,12 @@ func (s *Store) ListItems(ctx context.Context, queryValue inbox.Query) ([]inbox.
 	if err != nil {
 		return nil, false, err
 	}
-	if err := s.requireWorkspace(queryValue.WorkspaceID); err != nil {
+	if err := s.requireTenant(queryValue.TenantID); err != nil {
 		return nil, false, err
 	}
-	ctx = s.workspaceScope.Context(ctx, queryValue.WorkspaceID)
+	ctx = s.tenantScope.Context(ctx, queryValue.TenantID)
 	predicate := mailboxPredicate(queryValue, true)
-	statement, args, err := query.NewWorkspaceSelectBuilder(s.Renderer, "_notification_inbox_items", queryValue.WorkspaceID.String()).Columns(inboxItemReadColumns...).Where(predicate).OrderBy(query.Descending("updated_at"), query.Descending("id")).Limit(queryValue.Limit + 1).Build()
+	statement, args, err := query.NewTenantSelectBuilder(s.Renderer, "_notification_inbox_items", queryValue.TenantID.String()).Columns(inboxItemReadColumns...).Where(predicate).OrderBy(query.Descending("updated_at"), query.Descending("id")).Limit(queryValue.Limit + 1).Build()
 	if err != nil {
 		return nil, false, err
 	}
@@ -58,14 +58,14 @@ func (s *Store) GetItem(ctx context.Context, queryValue inbox.Query, itemID stri
 	if err != nil {
 		return inbox.Item{}, false, err
 	}
-	if err := s.requireWorkspace(queryValue.WorkspaceID); err != nil {
+	if err := s.requireTenant(queryValue.TenantID); err != nil {
 		return inbox.Item{}, false, err
 	}
 	itemID = strings.TrimSpace(itemID)
 	if itemID == "" {
 		return inbox.Item{}, false, fmt.Errorf("notification inbox item id is required")
 	}
-	ctx = s.workspaceScope.Context(ctx, queryValue.WorkspaceID)
+	ctx = s.tenantScope.Context(ctx, queryValue.TenantID)
 	return s.getInboxItem(ctx, s.Database, queryValue, itemID)
 }
 
@@ -74,40 +74,40 @@ func (s *Store) CountFacets(ctx context.Context, queryValue inbox.Query) (inbox.
 	if err != nil {
 		return inbox.Facets{}, err
 	}
-	if err := s.requireWorkspace(queryValue.WorkspaceID); err != nil {
+	if err := s.requireTenant(queryValue.TenantID); err != nil {
 		return inbox.Facets{}, err
 	}
-	ctx = s.workspaceScope.Context(ctx, queryValue.WorkspaceID)
+	ctx = s.tenantScope.Context(ctx, queryValue.TenantID)
 	predicate := mailboxPredicate(queryValue, false)
 	result := inbox.Facets{}
-	unreadSQL, unreadArgs, buildErr := query.NewWorkspaceSelectBuilder(s.Renderer, "_notification_inbox_items", queryValue.WorkspaceID.String()).Projections(query.Project(query.CountAll())).Where(query.And(predicate, query.Equal("read_at", int64(0)))).Build()
+	unreadSQL, unreadArgs, buildErr := query.NewTenantSelectBuilder(s.Renderer, "_notification_inbox_items", queryValue.TenantID.String()).Projections(query.Project(query.CountAll())).Where(query.And(predicate, query.Equal("read_at", int64(0)))).Build()
 	if buildErr != nil {
 		return result, buildErr
 	}
 	if err := s.Database.QueryRowContext(ctx, unreadSQL, unreadArgs...).Scan(&result.Unread); err != nil {
 		return result, fmt.Errorf("count notification inbox unread: %w", err)
 	}
-	actionSQL, actionArgs, buildErr := query.NewWorkspaceSelectBuilder(s.Renderer, "_notification_inbox_items", queryValue.WorkspaceID.String()).Projections(query.Project(query.CountAll())).Where(query.And(predicate, query.Equal("action_state", "open"))).Build()
+	actionSQL, actionArgs, buildErr := query.NewTenantSelectBuilder(s.Renderer, "_notification_inbox_items", queryValue.TenantID.String()).Projections(query.Project(query.CountAll())).Where(query.And(predicate, query.Equal("action_state", "open"))).Build()
 	if buildErr != nil {
 		return result, buildErr
 	}
 	if err := s.Database.QueryRowContext(ctx, actionSQL, actionArgs...).Scan(&result.ActionRequired); err != nil {
 		return result, fmt.Errorf("count notification inbox actions: %w", err)
 	}
-	if result.Categories, err = s.mailboxFacetRows(ctx, queryValue.WorkspaceID.String(), predicate, "category"); err != nil {
+	if result.Categories, err = s.mailboxFacetRows(ctx, queryValue.TenantID.String(), predicate, "category"); err != nil {
 		return result, err
 	}
-	if result.Sources, err = s.mailboxFacetRows(ctx, queryValue.WorkspaceID.String(), predicate, "source"); err != nil {
+	if result.Sources, err = s.mailboxFacetRows(ctx, queryValue.TenantID.String(), predicate, "source"); err != nil {
 		return result, err
 	}
-	if result.Severities, err = s.mailboxFacetRows(ctx, queryValue.WorkspaceID.String(), predicate, "severity"); err != nil {
+	if result.Severities, err = s.mailboxFacetRows(ctx, queryValue.TenantID.String(), predicate, "severity"); err != nil {
 		return result, err
 	}
 	return result, nil
 }
 
-func (s *Store) mailboxFacetRows(ctx context.Context, workspaceID string, predicate query.Predicate, column string) ([]inbox.Facet, error) {
-	statement, args, err := query.NewWorkspaceSelectBuilder(s.Renderer, "_notification_inbox_items", workspaceID).Projections(query.Project(query.Column(column)), query.Project(query.CountAll())).Where(predicate).GroupBy(query.Column(column)).OrderBy(query.DescendingExpression(query.CountAll()), query.Ascending(column)).Build()
+func (s *Store) mailboxFacetRows(ctx context.Context, tenantID string, predicate query.Predicate, column string) ([]inbox.Facet, error) {
+	statement, args, err := query.NewTenantSelectBuilder(s.Renderer, "_notification_inbox_items", tenantID).Projections(query.Project(query.Column(column)), query.Project(query.CountAll())).Where(predicate).GroupBy(query.Column(column)).OrderBy(query.DescendingExpression(query.CountAll()), query.Ascending(column)).Build()
 	if err != nil {
 		return nil, err
 	}
@@ -129,7 +129,7 @@ func (s *Store) mailboxFacetRows(ctx context.Context, workspaceID string, predic
 
 func (s *Store) getInboxItem(ctx context.Context, queryer sqlhost.Queryer, queryValue inbox.Query, itemID string) (inbox.Item, bool, error) {
 	predicate := query.And(mailboxAccessPredicate(queryValue), query.Equal("item_id", itemID))
-	statement, args, err := query.NewWorkspaceSelectBuilder(s.Renderer, "_notification_inbox_items", queryValue.WorkspaceID.String()).Columns(inboxItemReadColumns...).Where(predicate).Build()
+	statement, args, err := query.NewTenantSelectBuilder(s.Renderer, "_notification_inbox_items", queryValue.TenantID.String()).Columns(inboxItemReadColumns...).Where(predicate).Build()
 	if err != nil {
 		return inbox.Item{}, false, err
 	}
@@ -177,7 +177,7 @@ func mailboxPredicate(queryValue inbox.Query, includeCursor bool) query.Predicat
 }
 
 func mailboxAccessPredicate(queryValue inbox.Query) query.Predicate {
-	predicates := []query.Predicate{query.Equal("workspace_id", queryValue.WorkspaceID.String())}
+	predicates := []query.Predicate{query.Equal("tenant_id", queryValue.TenantID.String())}
 	recipients := make([]string, len(queryValue.RecipientUserIDs))
 	for index, recipient := range queryValue.RecipientUserIDs {
 		recipients[index] = recipient.String()
@@ -206,8 +206,8 @@ func appendStringPredicate(predicates []query.Predicate, column string, values [
 }
 
 func normalizeMailboxStoreQuery(queryValue inbox.Query) (inbox.Query, error) {
-	if queryValue.WorkspaceID == "" || len(queryValue.RecipientUserIDs) == 0 {
-		return queryValue, fmt.Errorf("notification mailbox query requires an explicit workspace and recipient boundary")
+	if queryValue.TenantID == "" || len(queryValue.RecipientUserIDs) == 0 {
+		return queryValue, fmt.Errorf("notification mailbox query requires an explicit tenant and recipient boundary")
 	}
 	if queryValue.Limit <= 0 {
 		queryValue.Limit = 50

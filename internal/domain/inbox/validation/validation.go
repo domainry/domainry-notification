@@ -38,7 +38,7 @@ func NewValidator(configuration *Configuration) (*Validator, error) {
 
 func (v *Validator) ValidateEvent(value Event) (Event, error) {
 	value.EventID = strings.TrimSpace(value.EventID)
-	value.WorkspaceID = notification.WorkspaceID(strings.TrimSpace(value.WorkspaceID.String()))
+	value.TenantID = notification.TenantID(strings.TrimSpace(value.TenantID.String()))
 	value.Source, value.SourceEventID = strings.TrimSpace(value.Source), strings.TrimSpace(value.SourceEventID)
 	value.EventType, value.Category = strings.TrimSpace(value.EventType), strings.TrimSpace(value.Category)
 	value.Severity = strings.TrimSpace(value.Severity)
@@ -57,7 +57,7 @@ func (v *Validator) ValidateEvent(value Event) (Event, error) {
 			return value, invalid("backend.notification.inbox_audience_resolvers_invalid")
 		}
 	}
-	if value.EventID == "" || value.WorkspaceID == "" || value.SourceEventID == "" {
+	if value.EventID == "" || value.TenantID == "" || value.SourceEventID == "" {
 		return value, invalid("backend.notification.inbox_event_identity_required")
 	}
 	for field, text := range map[string]string{"source": value.Source, "event_type": value.EventType, "category": value.Category} {
@@ -136,13 +136,13 @@ func (v *Validator) ValidateEvent(value Event) (Event, error) {
 }
 
 func (v *Validator) ValidateQuery(value Query) (Query, error) {
-	value.WorkspaceID = notification.WorkspaceID(strings.TrimSpace(value.WorkspaceID.String()))
+	value.TenantID = notification.TenantID(strings.TrimSpace(value.TenantID.String()))
 	value.ViewerUserID = notification.UserID(strings.TrimSpace(value.ViewerUserID.String()))
 	value.RecipientUserID = notification.UserID(strings.TrimSpace(value.RecipientUserID.String()))
 	value.Scope = Scope(strings.TrimSpace(string(value.Scope)))
 	value.Mailbox = Mailbox(strings.TrimSpace(string(value.Mailbox)))
 	value.Query = strings.TrimSpace(value.Query)
-	if value.WorkspaceID == "" || value.ViewerUserID == "" {
+	if value.TenantID == "" || value.ViewerUserID == "" {
 		return value, invalid("backend.notification.inbox_scope_invalid")
 	}
 	if value.Scope == "" {
@@ -215,7 +215,7 @@ func (v *Validator) ValidateSavedView(value SavedView) (SavedView, error) {
 		reportingIDs, delegatedIDs = nil, []notification.UserID{reportingID}
 	}
 	query, err := v.ValidateQuery(Query{
-		WorkspaceID: "saved-view", ViewerUserID: "saved-view", Scope: value.Scope,
+		TenantID: "saved-view", ViewerUserID: "saved-view", Scope: value.Scope,
 		RecipientUserID: value.TeamMemberID, ReportingUserIDs: reportingIDs, DelegatedUserIDs: delegatedIDs, Mailbox: value.Mailbox,
 		Query: value.Query, Categories: value.Categories, Sources: value.Sources, Severities: value.Severities,
 		ActionStates: value.ActionStates, From: value.From, To: value.To, Limit: 1,
@@ -231,10 +231,10 @@ func (v *Validator) ValidateSavedView(value SavedView) (SavedView, error) {
 // writes and capability-candidate validation. It requires no store, clock, or
 // authorization context and therefore remains safe for Plane composition.
 func (v *Validator) ValidateDelegation(value Delegation) (Delegation, error) {
-	value.WorkspaceID = notification.WorkspaceID(strings.TrimSpace(value.WorkspaceID.String()))
+	value.TenantID = notification.TenantID(strings.TrimSpace(value.TenantID.String()))
 	value.OwnerUserID = notification.UserID(strings.TrimSpace(value.OwnerUserID.String()))
 	value.DelegateUserID = notification.UserID(strings.TrimSpace(value.DelegateUserID.String()))
-	if value.WorkspaceID == "" || value.OwnerUserID == "" || value.DelegateUserID == "" || value.DelegateUserID == value.OwnerUserID {
+	if value.TenantID == "" || value.OwnerUserID == "" || value.DelegateUserID == "" || value.DelegateUserID == value.OwnerUserID {
 		return value, invalid("backend.notification.inbox_delegation_invalid")
 	}
 	var starts, ends time.Time

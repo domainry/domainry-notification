@@ -142,19 +142,19 @@ func (m *MailboxManager) MarkAllRead(ctx context.Context, query Query) (int, err
 	return m.mailboxes.MarkAllRead(ctx, validated, notification.Timestamp(m.clock.Now().UTC()))
 }
 
-func (m *MailboxManager) ListSavedViews(ctx context.Context, workspaceID notification.WorkspaceID, userID notification.UserID) ([]SavedView, error) {
-	workspaceID, userID, err := m.validateMailboxOwner(workspaceID, userID)
+func (m *MailboxManager) ListSavedViews(ctx context.Context, tenantID notification.TenantID, userID notification.UserID) ([]SavedView, error) {
+	tenantID, userID, err := m.validateMailboxOwner(tenantID, userID)
 	if err != nil {
 		return nil, err
 	}
 	if m.savedViews == nil {
 		return nil, unavailable("backend.notification.inbox_saved_views_unavailable", nil)
 	}
-	return m.savedViews.ListSavedViews(ctx, workspaceID, userID)
+	return m.savedViews.ListSavedViews(ctx, tenantID, userID)
 }
 
-func (m *MailboxManager) SaveSavedView(ctx context.Context, workspaceID notification.WorkspaceID, userID notification.UserID, value SavedView) (SavedView, error) {
-	workspaceID, userID, err := m.validateMailboxOwner(workspaceID, userID)
+func (m *MailboxManager) SaveSavedView(ctx context.Context, tenantID notification.TenantID, userID notification.UserID, value SavedView) (SavedView, error) {
+	tenantID, userID, err := m.validateMailboxOwner(tenantID, userID)
 	if err != nil {
 		return SavedView{}, err
 	}
@@ -170,7 +170,7 @@ func (m *MailboxManager) SaveSavedView(ctx context.Context, workspaceID notifica
 	if validated.CreatedAt == "" {
 		validated.CreatedAt = now
 	}
-	return m.savedViews.SaveSavedView(ctx, workspaceID, userID, validated)
+	return m.savedViews.SaveSavedView(ctx, tenantID, userID, validated)
 }
 
 // ValidateSavedView exposes the same pure owner validation used by SaveSavedView
@@ -183,15 +183,15 @@ func (m *MailboxManager) ValidateSavedView(value SavedView) error {
 	return err
 }
 
-func (m *MailboxManager) DeleteSavedView(ctx context.Context, workspaceID notification.WorkspaceID, userID notification.UserID, key string) error {
-	workspaceID, userID, err := m.validateMailboxOwner(workspaceID, userID)
+func (m *MailboxManager) DeleteSavedView(ctx context.Context, tenantID notification.TenantID, userID notification.UserID, key string) error {
+	tenantID, userID, err := m.validateMailboxOwner(tenantID, userID)
 	if err != nil {
 		return err
 	}
 	if m.savedViews == nil {
 		return unavailable("backend.notification.inbox_saved_views_unavailable", nil)
 	}
-	deleted, err := m.savedViews.DeleteSavedView(ctx, workspaceID, userID, strings.TrimSpace(key))
+	deleted, err := m.savedViews.DeleteSavedView(ctx, tenantID, userID, strings.TrimSpace(key))
 	if err != nil {
 		return err
 	}
@@ -201,15 +201,15 @@ func (m *MailboxManager) DeleteSavedView(ctx context.Context, workspaceID notifi
 	return nil
 }
 
-func (m *MailboxManager) ListDelegations(ctx context.Context, workspaceID notification.WorkspaceID, ownerID notification.UserID) ([]Delegation, error) {
-	workspaceID, ownerID, err := m.validateMailboxOwner(workspaceID, ownerID)
+func (m *MailboxManager) ListDelegations(ctx context.Context, tenantID notification.TenantID, ownerID notification.UserID) ([]Delegation, error) {
+	tenantID, ownerID, err := m.validateMailboxOwner(tenantID, ownerID)
 	if err != nil {
 		return nil, err
 	}
 	if m.delegations == nil {
 		return nil, unavailable("backend.notification.inbox_delegations_unavailable", nil)
 	}
-	return m.delegations.ListDelegations(ctx, workspaceID, ownerID)
+	return m.delegations.ListDelegations(ctx, tenantID, ownerID)
 }
 
 func (m *MailboxManager) SaveDelegation(ctx context.Context, value Delegation) (Delegation, error) {
@@ -251,16 +251,16 @@ func (m *MailboxManager) validateDelegation(value Delegation) (Delegation, error
 	return m.validator.ValidateDelegation(value)
 }
 
-func (m *MailboxManager) DeleteDelegation(ctx context.Context, workspaceID notification.WorkspaceID, ownerID notification.UserID, id string) error {
-	workspaceID = notification.WorkspaceID(strings.TrimSpace(workspaceID.String()))
+func (m *MailboxManager) DeleteDelegation(ctx context.Context, tenantID notification.TenantID, ownerID notification.UserID, id string) error {
+	tenantID = notification.TenantID(strings.TrimSpace(tenantID.String()))
 	ownerID = notification.UserID(strings.TrimSpace(ownerID.String()))
-	if workspaceID == "" || ownerID == "" {
+	if tenantID == "" || ownerID == "" {
 		return invalid("backend.notification.inbox_delegation_invalid")
 	}
 	if m.delegations == nil {
 		return unavailable("backend.notification.inbox_delegations_unavailable", nil)
 	}
-	deleted, err := m.delegations.DeleteDelegation(ctx, workspaceID, ownerID, strings.TrimSpace(id))
+	deleted, err := m.delegations.DeleteDelegation(ctx, tenantID, ownerID, strings.TrimSpace(id))
 	if err != nil {
 		return err
 	}
@@ -270,32 +270,32 @@ func (m *MailboxManager) DeleteDelegation(ctx context.Context, workspaceID notif
 	return nil
 }
 
-func (m *MailboxManager) ActiveDelegatedOwnerIDs(ctx context.Context, workspaceID notification.WorkspaceID, delegateID notification.UserID) ([]notification.UserID, error) {
-	workspaceID, delegateID, err := m.validateMailboxOwner(workspaceID, delegateID)
+func (m *MailboxManager) ActiveDelegatedOwnerIDs(ctx context.Context, tenantID notification.TenantID, delegateID notification.UserID) ([]notification.UserID, error) {
+	tenantID, delegateID, err := m.validateMailboxOwner(tenantID, delegateID)
 	if err != nil {
 		return nil, err
 	}
 	if m.delegations == nil {
 		return nil, unavailable("backend.notification.inbox_delegations_unavailable", nil)
 	}
-	return m.delegations.ListActiveDelegatedOwnerIDs(ctx, workspaceID, delegateID, notification.Timestamp(m.clock.Now().UTC()))
+	return m.delegations.ListActiveDelegatedOwnerIDs(ctx, tenantID, delegateID, notification.Timestamp(m.clock.Now().UTC()))
 }
 
-func (m *MailboxManager) GovernanceMetrics(ctx context.Context, workspaceID notification.WorkspaceID, since string) (GovernanceMetrics, error) {
-	workspaceID = notification.WorkspaceID(strings.TrimSpace(workspaceID.String()))
-	if workspaceID == "" || m.metrics == nil {
+func (m *MailboxManager) GovernanceMetrics(ctx context.Context, tenantID notification.TenantID, since string) (GovernanceMetrics, error) {
+	tenantID = notification.TenantID(strings.TrimSpace(tenantID.String()))
+	if tenantID == "" || m.metrics == nil {
 		return GovernanceMetrics{}, unavailable("backend.notification.inbox_metrics_unavailable", nil)
 	}
-	return m.metrics.GovernanceMetrics(ctx, workspaceID, strings.TrimSpace(since))
+	return m.metrics.GovernanceMetrics(ctx, tenantID, strings.TrimSpace(since))
 }
 
-func (m *MailboxManager) validateMailboxOwner(workspaceID notification.WorkspaceID, userID notification.UserID) (notification.WorkspaceID, notification.UserID, error) {
-	workspaceID = notification.WorkspaceID(strings.TrimSpace(workspaceID.String()))
+func (m *MailboxManager) validateMailboxOwner(tenantID notification.TenantID, userID notification.UserID) (notification.TenantID, notification.UserID, error) {
+	tenantID = notification.TenantID(strings.TrimSpace(tenantID.String()))
 	userID = notification.UserID(strings.TrimSpace(userID.String()))
-	if workspaceID == "" || userID == "" {
+	if tenantID == "" || userID == "" {
 		return "", "", invalid("backend.notification.inbox_scope_invalid")
 	}
-	return workspaceID, userID, nil
+	return tenantID, userID, nil
 }
 
 func mailboxMutationResult(value Item, found bool, err error, id string) (Item, error) {

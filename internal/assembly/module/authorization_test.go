@@ -41,7 +41,7 @@ type authorizationBindingStub struct {
 
 func (s authorizationBindingStub) Authorization() identitysdk.Authorization { return s.authorization }
 
-func authorizedPrincipal(workspaceID string, grants ...identitysdk.FunctionGrant) identitysdk.Principal {
+func authorizedPrincipal(tenantID string, grants ...identitysdk.FunctionGrant) identitysdk.Principal {
 	if len(grants) == 0 {
 		grants = []identitysdk.FunctionGrant{{Resource: "notification.inbox", Action: "list", Effect: identitysdk.EffectAllow}}
 	}
@@ -50,17 +50,17 @@ func authorizedPrincipal(workspaceID string, grants ...identitysdk.FunctionGrant
 		policies = append(policies, identitysdk.DataPolicy{Key: string(grant.Resource) + "." + string(grant.Action), Resource: grant.Resource, Action: grant.Action, Effect: identitysdk.EffectAllow, DataScopes: []identitysdk.DataScope{identitysdk.DataScopeAll}})
 	}
 	return identitysdk.Principal{
-		Known: true, WorkspaceID: workspaceID, UserID: "user-1",
-		AccessBundle: &identitysdk.AccessBundle{ContractVersion: identitysdk.CurrentPolicyBundleVersion, AuthorizationRevision: "revision-1", ExpiresAt: time.Now().Add(time.Hour), Subject: identitysdk.Subject{WorkspaceID: identitysdk.WorkspaceID(workspaceID), SubjectID: "user-1"}, FunctionGrants: grants, DataPolicies: policies},
+		Known: true, TenantID: tenantID, UserID: "user-1",
+		AccessBundle: &identitysdk.AccessBundle{ContractVersion: identitysdk.CurrentPolicyBundleVersion, AuthorizationRevision: "revision-1", ExpiresAt: time.Now().Add(time.Hour), Subject: identitysdk.Subject{TenantID: identitysdk.TenantID(tenantID), SubjectID: "user-1"}, FunctionGrants: grants, DataPolicies: policies},
 	}
 }
 
 func TestAuthorizeFailsClosedWithoutRequiredPermission(t *testing.T) {
 	capture := &authorizationCapture{decision: identitysdk.AccessDecision{Allowed: true}}
 	b := &binding{
-		application: notificationsdk.ApplicationRef{WorkspaceID: "workspace-1", ApplicationKey: "app-1"},
+		application: notificationsdk.ApplicationRef{TenantID: "tenant-1", ApplicationKey: "app-1"},
 		identity:    authorizationBindingStub{authorization: capture},
-		principals: principalAuthenticatorStub{principal: authorizedPrincipal("workspace-1",
+		principals: principalAuthenticatorStub{principal: authorizedPrincipal("tenant-1",
 			identitysdk.FunctionGrant{Resource: "notification_inbox", Action: "read", Effect: identitysdk.EffectAllow},
 		)},
 	}
@@ -74,9 +74,9 @@ func TestAuthorizeFailsClosedWithoutRequiredPermission(t *testing.T) {
 func TestAuthorizeDoesNotExpandAnotherExactPermission(t *testing.T) {
 	capture := &authorizationCapture{decision: identitysdk.AccessDecision{Allowed: true}}
 	b := &binding{
-		application: notificationsdk.ApplicationRef{WorkspaceID: "workspace-1", ApplicationKey: "app-1"},
+		application: notificationsdk.ApplicationRef{TenantID: "tenant-1", ApplicationKey: "app-1"},
 		identity:    authorizationBindingStub{authorization: capture},
-		principals: principalAuthenticatorStub{principal: authorizedPrincipal("workspace-1",
+		principals: principalAuthenticatorStub{principal: authorizedPrincipal("tenant-1",
 			identitysdk.FunctionGrant{Resource: "identity.roles", Action: "list", Effect: identitysdk.EffectAllow},
 		)},
 	}
@@ -90,9 +90,9 @@ func TestAuthorizeDoesNotExpandAnotherExactPermission(t *testing.T) {
 func TestAuthorizeReauthorizesMutationWithExactApplicationFacts(t *testing.T) {
 	capture := &authorizationCapture{decision: identitysdk.AccessDecision{Allowed: true, AuthorizationRevision: "revision-2"}}
 	b := &binding{
-		application: notificationsdk.ApplicationRef{WorkspaceID: "workspace-1", ApplicationKey: "app-1"},
+		application: notificationsdk.ApplicationRef{TenantID: "tenant-1", ApplicationKey: "app-1"},
 		identity:    authorizationBindingStub{authorization: capture},
-		principals: principalAuthenticatorStub{principal: authorizedPrincipal("workspace-1",
+		principals: principalAuthenticatorStub{principal: authorizedPrincipal("tenant-1",
 			identitysdk.FunctionGrant{Resource: "notification.templates.draft", Action: "save", Effect: identitysdk.EffectAllow},
 		)},
 	}
@@ -107,7 +107,7 @@ func TestAuthorizeReauthorizesMutationWithExactApplicationFacts(t *testing.T) {
 	if request.Identity.AccessToken != "secret" || request.Access.ObjectKey != "notification.templates.draft" || request.Access.Action != "save" {
 		t.Fatalf("unexpected decision request: %#v", request)
 	}
-	if request.Facts["workspace_id"] != "workspace-1" || request.Facts["application_key"] != "app-1" {
+	if request.Facts["tenant_id"] != "tenant-1" || request.Facts["application_key"] != "app-1" {
 		t.Fatalf("application facts are not exact: %#v", request.Facts)
 	}
 }
@@ -128,9 +128,9 @@ func TestAuthorizeFailsClosedWhenCurrentIdentityDeniesOrIsUnavailable(t *testing
 		t.Run(test.name, func(t *testing.T) {
 			capture := &authorizationCapture{decision: test.decision, err: test.err}
 			b := &binding{
-				application: notificationsdk.ApplicationRef{WorkspaceID: "workspace-1", ApplicationKey: "app-1"},
+				application: notificationsdk.ApplicationRef{TenantID: "tenant-1", ApplicationKey: "app-1"},
 				identity:    authorizationBindingStub{authorization: capture},
-				principals: principalAuthenticatorStub{principal: authorizedPrincipal("workspace-1",
+				principals: principalAuthenticatorStub{principal: authorizedPrincipal("tenant-1",
 					identitysdk.FunctionGrant{Resource: "notification.publications", Action: "approve", Effect: identitysdk.EffectAllow},
 				)},
 			}
@@ -141,10 +141,10 @@ func TestAuthorizeFailsClosedWhenCurrentIdentityDeniesOrIsUnavailable(t *testing
 }
 
 func TestInboxScopeUsesAuthenticatedRelationshipFactsWithoutRolePermission(t *testing.T) {
-	principal := authorizedPrincipal("workspace-1")
+	principal := authorizedPrincipal("tenant-1")
 	principal.ReportingScopeUserIDs = []string{"user-2", "user-3"}
 	b := &binding{
-		application: notificationsdk.ApplicationRef{WorkspaceID: "workspace-1", ApplicationKey: "app-1"},
+		application: notificationsdk.ApplicationRef{TenantID: "tenant-1", ApplicationKey: "app-1"},
 		principals:  principalAuthenticatorStub{principal: principal},
 	}
 	authority := notificationsdk.UserAuthority{AccessToken: "secret"}
@@ -169,7 +169,7 @@ func TestInboxScopeUsesAuthenticatedRelationshipFactsWithoutRolePermission(t *te
 }
 
 func TestInboxTeamScopeRejectsUserOutsideAuthenticatedReportingFacts(t *testing.T) {
-	principal := authorizedPrincipal("workspace-1")
+	principal := authorizedPrincipal("tenant-1")
 	principal.ReportingScopeUserIDs = []string{"user-2"}
 	query, err := inboxQuery(contract.NotificationInboxQuery{Scope: contract.NotificationInboxScopeTeam, TeamMemberID: "outsider"}, principal)
 	if err != nil {

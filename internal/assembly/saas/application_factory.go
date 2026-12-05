@@ -177,11 +177,11 @@ func (h *saasApplicationHost) Dialect() modulehost.Dialect   { return h.dialect 
 func (h *saasApplicationHost) Migrations() modulehost.MigrationRegistrar {
 	return h.migrations
 }
-func (h *saasApplicationHost) WorkspaceScope() modulehost.WorkspaceScope {
-	return exactWorkspaceScope{workspaceID: h.application.WorkspaceID}
+func (h *saasApplicationHost) TenantScope() modulehost.TenantScope {
+	return exactTenantScope{tenantID: h.application.TenantID}
 }
 func (h *saasApplicationHost) QueueScopes() modulehost.QueueScopeIndex {
-	return exactQueueScope{workspaceID: h.application.WorkspaceID}
+	return exactQueueScope{tenantID: h.application.TenantID}
 }
 func (h *saasApplicationHost) RetentionArchiveStore() modulehost.RetentionArchiveStore {
 	return h.archives
@@ -210,10 +210,10 @@ type discardWorkNotifier struct{}
 
 func (discardWorkNotifier) Notify(context.Context, modulehost.WorkLocator) {}
 
-type exactWorkspaceScope struct{ workspaceID string }
+type exactTenantScope struct{ tenantID string }
 
-func (s exactWorkspaceScope) Context(ctx context.Context, workspaceID string) context.Context {
-	if strings.TrimSpace(workspaceID) == strings.TrimSpace(s.workspaceID) {
+func (s exactTenantScope) Context(ctx context.Context, tenantID string) context.Context {
+	if strings.TrimSpace(tenantID) == strings.TrimSpace(s.tenantID) {
 		return ctx
 	}
 	cancelled, cancel := context.WithCancel(ctx)
@@ -221,19 +221,19 @@ func (s exactWorkspaceScope) Context(ctx context.Context, workspaceID string) co
 	return cancelled
 }
 
-type exactQueueScope struct{ workspaceID string }
+type exactQueueScope struct{ tenantID string }
 
-func (s exactQueueScope) Register(_ context.Context, _ modulehost.Executor, _ string, workspaceID, _ string) error {
-	if strings.TrimSpace(workspaceID) != strings.TrimSpace(s.workspaceID) {
-		return fmt.Errorf("Notification SaaS queue workspace scope mismatch")
+func (s exactQueueScope) Register(_ context.Context, _ modulehost.Executor, _ string, tenantID, _ string) error {
+	if strings.TrimSpace(tenantID) != strings.TrimSpace(s.tenantID) {
+		return fmt.Errorf("Notification SaaS queue tenant scope mismatch")
 	}
 	return nil
 }
-func (s exactQueueScope) Workspaces(_ context.Context, _ modulehost.Queryer, _ string, limit int) ([]string, error) {
+func (s exactQueueScope) Tenants(_ context.Context, _ modulehost.Queryer, _ string, limit int) ([]string, error) {
 	if limit <= 0 {
 		return nil, nil
 	}
-	return []string{s.workspaceID}, nil
+	return []string{s.tenantID}, nil
 }
 
 type identityRecipientResolver struct {
@@ -241,11 +241,11 @@ type identityRecipientResolver struct {
 	projection  identitysdk.Projection
 }
 
-func (d identityRecipientResolver) FindRecipient(ctx context.Context, workspaceID, userID string) (modulehost.Recipient, bool, error) {
-	if strings.TrimSpace(workspaceID) != d.application.WorkspaceID || strings.TrimSpace(userID) == "" {
+func (d identityRecipientResolver) FindRecipient(ctx context.Context, tenantID, userID string) (modulehost.Recipient, bool, error) {
+	if strings.TrimSpace(tenantID) != d.application.TenantID || strings.TrimSpace(userID) == "" {
 		return modulehost.Recipient{}, false, nil
 	}
-	user, found, err := d.projection.FindUser(requestcontext.WithWorkspaceID(ctx, workspaceID), identitysdk.UserLookup{UserID: identitysdk.SubjectID(userID)})
+	user, found, err := d.projection.FindUser(requestcontext.WithTenantID(ctx, tenantID), identitysdk.UserLookup{UserID: identitysdk.SubjectID(userID)})
 	if err != nil || !found {
 		return modulehost.Recipient{}, found, err
 	}
@@ -275,7 +275,7 @@ func (a remoteDeliveryGatewayAdapter) Dispatch(ctx context.Context, request modu
 		fallbacks[index] = deliverygateway.Fallback{ConnectorKey: fallback.ConnectorKey, ConnectionKey: fallback.ConnectionKey, Operation: fallback.Operation, Rendered: fallback.Rendered}
 	}
 	receipt, err := a.gateway.Dispatch(ctx, a.application, deliverygateway.Request{
-		RequestID: request.PlanID, WorkspaceID: request.WorkspaceID, PlanID: request.PlanID, EventID: request.EventID, Channel: request.Channel,
+		RequestID: request.PlanID, TenantID: request.TenantID, PlanID: request.PlanID, EventID: request.EventID, Channel: request.Channel,
 		ConnectorKey: request.ConnectorKey, ConnectionKey: request.ConnectionKey, Operation: request.Operation, DedupeKey: dedupeKey,
 		DeliverAfter: request.DeliverAfter, CreatedAt: request.CreatedAt, Rendered: request.Rendered, Fallbacks: fallbacks,
 	})

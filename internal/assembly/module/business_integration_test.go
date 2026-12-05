@@ -42,17 +42,17 @@ func (c *integrationClock) Advance(value time.Duration) {
 	c.mu.Unlock()
 }
 
-type integrationWorkspaceScope struct {
+type integrationTenantScope struct {
 	expected string
 	mu       sync.Mutex
 	seen     []string
 }
 
-func (s *integrationWorkspaceScope) Context(ctx context.Context, workspaceID string) context.Context {
+func (s *integrationTenantScope) Context(ctx context.Context, tenantID string) context.Context {
 	s.mu.Lock()
-	s.seen = append(s.seen, workspaceID)
+	s.seen = append(s.seen, tenantID)
 	s.mu.Unlock()
-	if workspaceID == s.expected {
+	if tenantID == s.expected {
 		return ctx
 	}
 	cancelled, cancel := context.WithCancel(ctx)
@@ -60,14 +60,14 @@ func (s *integrationWorkspaceScope) Context(ctx context.Context, workspaceID str
 	return cancelled
 }
 
-func (s *integrationWorkspaceScope) allExact() bool {
+func (s *integrationTenantScope) allExact() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(s.seen) == 0 {
 		return false
 	}
-	for _, workspaceID := range s.seen {
-		if workspaceID != s.expected {
+	for _, tenantID := range s.seen {
+		if tenantID != s.expected {
 			return false
 		}
 	}
@@ -76,29 +76,29 @@ func (s *integrationWorkspaceScope) allExact() bool {
 
 type integrationQueueScopes struct{}
 
-func (integrationQueueScopes) Register(ctx context.Context, executor modulehost.Executor, kind, workspaceID, updatedAt string) error {
+func (integrationQueueScopes) Register(ctx context.Context, executor modulehost.Executor, kind, tenantID, updatedAt string) error {
 	stamp, err := time.Parse(time.RFC3339Nano, updatedAt)
 	if err != nil {
 		return err
 	}
-	_, err = executor.ExecContext(ctx, `INSERT INTO host_notification_queue_scopes (kind, workspace_id, updated_at) VALUES (?, ?, ?)
-		ON CONFLICT(kind, workspace_id) DO UPDATE SET updated_at = excluded.updated_at`, kind, workspaceID, stamp.UnixMilli())
+	_, err = executor.ExecContext(ctx, `INSERT INTO host_notification_queue_scopes (kind, tenant_id, updated_at) VALUES (?, ?, ?)
+		ON CONFLICT(kind, tenant_id) DO UPDATE SET updated_at = excluded.updated_at`, kind, tenantID, stamp.UnixMilli())
 	return err
 }
 
-func (integrationQueueScopes) Workspaces(ctx context.Context, queryer modulehost.Queryer, kind string, limit int) ([]string, error) {
-	rows, err := queryer.QueryContext(ctx, `SELECT workspace_id FROM host_notification_queue_scopes WHERE kind = ? ORDER BY workspace_id LIMIT ?`, kind, limit)
+func (integrationQueueScopes) Tenants(ctx context.Context, queryer modulehost.Queryer, kind string, limit int) ([]string, error) {
+	rows, err := queryer.QueryContext(ctx, `SELECT tenant_id FROM host_notification_queue_scopes WHERE kind = ? ORDER BY tenant_id LIMIT ?`, kind, limit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var values []string
 	for rows.Next() {
-		var workspaceID string
-		if err := rows.Scan(&workspaceID); err != nil {
+		var tenantID string
+		if err := rows.Scan(&tenantID); err != nil {
 			return nil, err
 		}
-		values = append(values, workspaceID)
+		values = append(values, tenantID)
 	}
 	return values, rows.Err()
 }
@@ -186,8 +186,8 @@ func (n *integrationNotifier) contains(kind, taskID string) bool {
 
 type integrationRecipientResolver struct{}
 
-func (integrationRecipientResolver) FindRecipient(_ context.Context, workspaceID, userID string) (modulehost.Recipient, bool, error) {
-	if workspaceID != "workspace-a" || userID != "user-a" {
+func (integrationRecipientResolver) FindRecipient(_ context.Context, tenantID, userID string) (modulehost.Recipient, bool, error) {
+	if tenantID != "tenant-a" || userID != "user-a" {
 		return modulehost.Recipient{}, false, nil
 	}
 	return modulehost.Recipient{ID: userID, Email: "USER-A@example.test", Locale: "en-US", Timezone: "UTC"}, true, nil
@@ -223,8 +223,8 @@ func (g *integrationGateway) snapshot() []modulehost.DeliveryRequest {
 }
 
 type integrationIdentityProfile struct {
-	workspaceID, userID string
-	actions             []string
+	tenantID, userID string
+	actions          []string
 }
 
 type integrationIdentity struct {
@@ -245,7 +245,7 @@ func (v integrationTokenVerifier) Verify(_ context.Context, request identitysdk.
 	now := v.identity.clock.Now()
 	return identitysdk.VerifiedToken{
 		Issuer: "integration-identity", Audience: "runtime", SubjectID: identitysdk.SubjectID(profile.userID),
-		WorkspaceID: identitysdk.WorkspaceID(profile.workspaceID), AuthorizationRevision: "revision-1", IssuedAt: now.Add(-time.Minute).Unix(),
+		TenantID: identitysdk.TenantID(profile.tenantID), AuthorizationRevision: "revision-1", IssuedAt: now.Add(-time.Minute).Unix(),
 		ExpiresAt: now.Add(time.Hour).Unix(), TokenID: request.AccessToken,
 	}, nil
 }
@@ -260,7 +260,7 @@ func (a integrationAuthentication) CurrentSession(_ context.Context, request ide
 	if !found {
 		return identitysdk.SessionView{}, errors.New("unknown integration session")
 	}
-	return identitysdk.SessionView{WorkspaceID: identitysdk.WorkspaceID(profile.workspaceID), SubjectID: identitysdk.SubjectID(profile.userID), AuthorizationRevision: "revision-1", User: identitysdk.User{UserID: profile.userID}}, nil
+	return identitysdk.SessionView{TenantID: identitysdk.TenantID(profile.tenantID), SubjectID: identitysdk.SubjectID(profile.userID), AuthorizationRevision: "revision-1", User: identitysdk.User{UserID: profile.userID}}, nil
 }
 
 type integrationAuthorization struct {
@@ -300,9 +300,9 @@ func (*integrationIdentity) Close(context.Context) error                 { retur
 
 func (i *integrationIdentity) Resolve(ctx context.Context, request identitysdk.PrincipalResolutionRequest) (identitysdk.PrincipalResolution, error) {
 	for _, profile := range i.profiles {
-		if profile.workspaceID == requestcontext.WorkspaceID(ctx) && profile.userID == string(request.SubjectID) {
+		if profile.tenantID == requestcontext.TenantID(ctx) && profile.userID == string(request.SubjectID) {
 			bundle := integrationAccessBundle(profile, i.clock.Now())
-			return identitysdk.PrincipalResolution{Principal: identitysdk.Principal{Known: true, WorkspaceID: profile.workspaceID, UserID: profile.userID}, AccessBundle: bundle}, nil
+			return identitysdk.PrincipalResolution{Principal: identitysdk.Principal{Known: true, TenantID: profile.tenantID, UserID: profile.userID}, AccessBundle: bundle}, nil
 		}
 	}
 	return identitysdk.PrincipalResolution{}, errors.New("integration principal not found")
@@ -319,7 +319,7 @@ func integrationAccessBundle(profile integrationIdentityProfile, now time.Time) 
 	}
 	return identitysdk.AccessBundle{
 		ContractVersion: identitysdk.CurrentPolicyBundleVersion, AuthorizationRevision: "revision-1", ExpiresAt: now.Add(time.Hour),
-		Subject:        identitysdk.Subject{WorkspaceID: identitysdk.WorkspaceID(profile.workspaceID), SubjectID: identitysdk.SubjectID(profile.userID)},
+		Subject:        identitysdk.Subject{TenantID: identitysdk.TenantID(profile.tenantID), SubjectID: identitysdk.SubjectID(profile.userID)},
 		FunctionGrants: grants, DataPolicies: policies,
 	}
 }
@@ -343,7 +343,7 @@ type integrationHost struct {
 	database   *sql.DB
 	dialect    modulehost.Dialect
 	clock      *integrationClock
-	scope      *integrationWorkspaceScope
+	scope      *integrationTenantScope
 	queues     integrationQueueScopes
 	identity   *integrationIdentity
 	migrations *integrationMigrationRegistrar
@@ -353,10 +353,10 @@ type integrationHost struct {
 	archives   modulehost.RetentionArchiveStore
 }
 
-func (h *integrationHost) Database() modulehost.Database             { return h.database }
-func (h *integrationHost) Dialect() modulehost.Dialect               { return h.dialect }
-func (h *integrationHost) WorkspaceScope() modulehost.WorkspaceScope { return h.scope }
-func (h *integrationHost) QueueScopes() modulehost.QueueScopeIndex   { return h.queues }
+func (h *integrationHost) Database() modulehost.Database           { return h.database }
+func (h *integrationHost) Dialect() modulehost.Dialect             { return h.dialect }
+func (h *integrationHost) TenantScope() modulehost.TenantScope     { return h.scope }
+func (h *integrationHost) QueueScopes() modulehost.QueueScopeIndex { return h.queues }
 func (h *integrationHost) RetentionArchiveStore() modulehost.RetentionArchiveStore {
 	return h.archives
 }
@@ -386,7 +386,7 @@ func newIntegrationHost(t *testing.T) *integrationHost {
 	t.Cleanup(func() { _ = database.Close() })
 	for _, statement := range []string{
 		`CREATE TABLE _schema_migrations (namespace TEXT NOT NULL, version INTEGER NOT NULL, checksum TEXT NOT NULL, applied_at BIGINT NOT NULL, PRIMARY KEY(namespace, version))`,
-		`CREATE TABLE host_notification_queue_scopes (kind TEXT NOT NULL, workspace_id TEXT NOT NULL, updated_at BIGINT NOT NULL, PRIMARY KEY(kind, workspace_id))`,
+		`CREATE TABLE host_notification_queue_scopes (kind TEXT NOT NULL, tenant_id TEXT NOT NULL, updated_at BIGINT NOT NULL, PRIMARY KEY(kind, tenant_id))`,
 		`CREATE TABLE host_business_records (id TEXT PRIMARY KEY, state TEXT NOT NULL)`,
 	} {
 		if _, err := database.Exec(statement); err != nil {
@@ -409,9 +409,9 @@ func newIntegrationHost(t *testing.T) *integrationHost {
 		"notification.inbox.list",
 	}
 	identity := &integrationIdentity{clock: clock, profiles: map[string]integrationIdentityProfile{
-		"full-token":      {workspaceID: "workspace-a", userID: "user-a", actions: fullActions},
-		"limited-token":   {workspaceID: "workspace-a", userID: "user-a", actions: []string{"notification.inbox.list"}},
-		"other-workspace": {workspaceID: "workspace-b", userID: "user-a", actions: fullActions},
+		"full-token":    {tenantID: "tenant-a", userID: "user-a", actions: fullActions},
+		"limited-token": {tenantID: "tenant-a", userID: "user-a", actions: []string{"notification.inbox.list"}},
+		"other-tenant":  {tenantID: "tenant-b", userID: "user-a", actions: fullActions},
 	}}
 	catalog := modulehost.Catalog{
 		DefaultLocale: "en-US", ExternalChannels: []string{"email"},
@@ -427,19 +427,19 @@ func newIntegrationHost(t *testing.T) *integrationHost {
 		}},
 	}
 	return &integrationHost{
-		database: database, dialect: dialect, clock: clock, scope: &integrationWorkspaceScope{expected: "workspace-a"}, queues: integrationQueueScopes{}, identity: identity,
+		database: database, dialect: dialect, clock: clock, scope: &integrationTenantScope{expected: "tenant-a"}, queues: integrationQueueScopes{}, identity: identity,
 		migrations: &integrationMigrationRegistrar{database: database}, notifier: &integrationNotifier{}, gateway: &integrationGateway{failuresBefore: 1}, catalog: catalog,
 		archives: newTestRetentionArchiveStore(t, database, dialect),
 	}
 }
 
 func integrationApplication() notificationsdk.ApplicationRef {
-	return notificationsdk.ApplicationRef{WorkspaceID: "workspace-a", ApplicationKey: "runtime"}
+	return notificationsdk.ApplicationRef{TenantID: "tenant-a", ApplicationKey: "runtime"}
 }
 
 func integrationIntent() contract.NotificationIntent {
 	return contract.NotificationIntent{
-		WorkspaceID: "workspace-a", SourceEventID: "invoice-42:due", EventType: "invoice.due",
+		TenantID: "tenant-a", SourceEventID: "invoice-42:due", EventType: "invoice.due",
 		RecipientUserIDs: []string{"user-a"}, SubjectType: "invoice", SubjectID: "invoice-42", SubjectVersion: "1", DedupeKey: "invoice-42:due",
 		OccurredAt: "2026-09-03T09:59:00Z", Locale: "en-US", Variables: map[string]any{"invoice_number": "INV-42"},
 	}
@@ -520,14 +520,14 @@ func TestPublicBindingRunsDurableNotificationLifecycleWithRetryRecovery(t *testi
 		t.Fatalf("gateway received an unexpected rendered snapshot: %+v", requests[1])
 	}
 	assertIntegrationPlanState(t, host.database, planID, "planned", 2, "", "outbox-2")
-	if completed, err := workers.ProcessChannelPlan(t.Context(), notificationsdk.WorkLocator{Kind: "notification_channel", WorkspaceID: "workspace-a", TaskID: planID}); err != nil || completed {
+	if completed, err := workers.ProcessChannelPlan(t.Context(), notificationsdk.WorkLocator{Kind: "notification_channel", TenantID: "tenant-a", TaskID: planID}); err != nil || completed {
 		t.Fatalf("completed plan was dispatched again: completed=%v err=%v", completed, err)
 	}
 	if len(host.gateway.snapshot()) != 2 {
 		t.Fatal("completed plan crossed the gateway more than once")
 	}
 	var reservations int
-	if err := host.database.QueryRow(`SELECT COUNT(*) FROM _notification_delivery_reservations WHERE workspace_id = ?`, "workspace-a").Scan(&reservations); err != nil || reservations != 1 {
+	if err := host.database.QueryRow(`SELECT COUNT(*) FROM _notification_delivery_reservations WHERE tenant_id = ?`, "tenant-a").Scan(&reservations); err != nil || reservations != 1 {
 		t.Fatalf("delivery reservations=%d err=%v", reservations, err)
 	}
 
@@ -541,7 +541,7 @@ func TestPublicBindingRunsDurableNotificationLifecycleWithRetryRecovery(t *testi
 		t.Fatalf("conflicting publish error=%v", err)
 	}
 	if !host.scope.allExact() {
-		t.Fatalf("persistence crossed the host workspace scope: %+v", host.scope.seen)
+		t.Fatalf("persistence crossed the host tenant scope: %+v", host.scope.seen)
 	}
 }
 
@@ -582,7 +582,7 @@ func TestPublicBindingRetriesFailedInboxMaterializationAndRecovers(t *testing.T)
 	if err != nil || len(page.Items) != 1 || page.Items[0].EventID != event.EventID {
 		t.Fatalf("recovered inbox page=%+v err=%v", page, err)
 	}
-	if processed, err := workers.ProcessInboxEvent(t.Context(), notificationsdk.WorkLocator{Kind: "notification_inbox", WorkspaceID: "workspace-a", TaskID: event.EventID}); err != nil || processed {
+	if processed, err := workers.ProcessInboxEvent(t.Context(), notificationsdk.WorkLocator{Kind: "notification_inbox", TenantID: "tenant-a", TaskID: event.EventID}); err != nil || processed {
 		t.Fatalf("materialized event ran twice: processed=%v err=%v", processed, err)
 	}
 }
@@ -634,8 +634,8 @@ func TestPublicBindingDeadLettersInboxAfterBoundedFailures(t *testing.T) {
 	if _, err := binding.Administration().ListDeadLetters(t.Context(), notificationsdk.UserAuthority{AccessToken: "limited-token"}, "", 10); !isIntegrationSDKError(err, 403, "notification.permission_denied", false) {
 		t.Fatalf("limited token listed dead letters: %v", err)
 	}
-	if _, err := binding.Administration().ListDeadLetters(t.Context(), notificationsdk.UserAuthority{AccessToken: "other-workspace"}, "", 10); !isIntegrationSDKError(err, 403, "notification.application_scope_mismatch", false) {
-		t.Fatalf("other workspace listed dead letters: %v", err)
+	if _, err := binding.Administration().ListDeadLetters(t.Context(), notificationsdk.UserAuthority{AccessToken: "other-tenant"}, "", 10); !isIntegrationSDKError(err, 403, "notification.application_scope_mismatch", false) {
+		t.Fatalf("other tenant listed dead letters: %v", err)
 	}
 	page, err := binding.Administration().ListDeadLetters(t.Context(), full, "", 10)
 	if err != nil || len(page.Items) != 1 || page.Items[0].EventID != event.EventID || page.Items[0].AttemptCount != 8 || page.NextCursor != "" {
@@ -688,13 +688,13 @@ func assertIntegrationInboxEventState(t *testing.T, database *sql.DB, eventID, w
 	}
 }
 
-func TestPublicBindingEnforcesTenantWorkspaceAndExactActionAuthorization(t *testing.T) {
+func TestPublicBindingEnforcesTenantTenantAndExactActionAuthorization(t *testing.T) {
 	host := newIntegrationHost(t)
 	binding, err := NewFactory(Options{}).OpenModule(t.Context(), integrationApplication(), host)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, token := range []string{"other-workspace"} {
+	for _, token := range []string{"other-tenant"} {
 		_, err := binding.Delivery().GetPolicy(t.Context(), notificationsdk.UserAuthority{AccessToken: token})
 		if !isIntegrationSDKError(err, 403, "notification.application_scope_mismatch", false) {
 			t.Fatalf("token %q scope error=%v", token, err)
@@ -715,7 +715,7 @@ func TestPublicBindingEnforcesTenantWorkspaceAndExactActionAuthorization(t *test
 	}
 	request := requests[0]
 	if request.Access.ObjectKey != "notification.delivery_policy" || request.Access.Action != "update" ||
-		request.Facts["workspace_id"] != "workspace-a" || request.Facts["application_key"] != "runtime" {
+		request.Facts["tenant_id"] != "tenant-a" || request.Facts["application_key"] != "runtime" {
 		t.Fatalf("reauthorization was not exact and action-scoped: %+v", request)
 	}
 }
@@ -750,7 +750,7 @@ func TestModuleTransactionsShareHostDatabaseQueueAndMigrationLedger(t *testing.T
 	if err := tx.Rollback(); err != nil {
 		t.Fatal(err)
 	}
-	if committed, err := publisher.EventCommitted(t.Context(), modulehost.EventIdentity{WorkspaceID: "workspace-a", Source: compiled.Source, SourceEventID: compiled.SourceEventID}); err != nil || committed {
+	if committed, err := publisher.EventCommitted(t.Context(), modulehost.EventIdentity{TenantID: "tenant-a", Source: compiled.Source, SourceEventID: compiled.SourceEventID}); err != nil || committed {
 		t.Fatalf("rolled back event committed=%v err=%v", committed, err)
 	}
 	assertIntegrationCount(t, host.database, `SELECT COUNT(*) FROM host_business_records`, 0)
@@ -769,11 +769,11 @@ func TestModuleTransactionsShareHostDatabaseQueueAndMigrationLedger(t *testing.T
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
-	if committed, err := publisher.EventCommitted(t.Context(), modulehost.EventIdentity{WorkspaceID: "workspace-a", Source: compiled.Source, SourceEventID: compiled.SourceEventID}); err != nil || !committed {
+	if committed, err := publisher.EventCommitted(t.Context(), modulehost.EventIdentity{TenantID: "tenant-a", Source: compiled.Source, SourceEventID: compiled.SourceEventID}); err != nil || !committed {
 		t.Fatalf("committed event visible=%v err=%v", committed, err)
 	}
 	assertIntegrationCount(t, host.database, `SELECT COUNT(*) FROM host_business_records`, 1)
-	assertIntegrationCount(t, host.database, `SELECT COUNT(*) FROM host_notification_queue_scopes WHERE kind = 'notification_inbox' AND workspace_id = 'workspace-a'`, 1)
+	assertIntegrationCount(t, host.database, `SELECT COUNT(*) FROM host_notification_queue_scopes WHERE kind = 'notification_inbox' AND tenant_id = 'tenant-a'`, 1)
 
 	if _, err := factory.OpenModule(t.Context(), integrationApplication(), host); err != nil {
 		t.Fatal(err)
@@ -790,7 +790,7 @@ func assertIntegrationPlanState(t *testing.T, database *sql.DB, planID, wantStat
 	t.Helper()
 	var status, code, messageID string
 	var attempts int
-	if err := database.QueryRow(`SELECT status, attempt_count, last_error_code, outbox_message_id FROM _notification_deliveries WHERE workspace_id = ? AND delivery_id = ?`, "workspace-a", planID).Scan(&status, &attempts, &code, &messageID); err != nil {
+	if err := database.QueryRow(`SELECT status, attempt_count, last_error_code, outbox_message_id FROM _notification_deliveries WHERE tenant_id = ? AND delivery_id = ?`, "tenant-a", planID).Scan(&status, &attempts, &code, &messageID); err != nil {
 		t.Fatal(err)
 	}
 	if status != wantStatus || attempts != wantAttempts || code != wantCode || messageID != wantMessageID {

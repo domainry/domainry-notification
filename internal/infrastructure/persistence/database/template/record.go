@@ -59,7 +59,7 @@ func (s *Store) List(ctx context.Context) ([]template.Record, error) {
 		return nil, fmt.Errorf("notification shared Definition store is unavailable")
 	}
 	definitions, err := s.definitions.List(ctx, metadatasdk.DefinitionQuery{
-		Owner: metadatasdk.DefinitionOwnerNotification, ResourceType: templateDefinitionKind, SourceID: s.workspaceSourceID(),
+		Owner: metadatasdk.DefinitionOwnerNotification, ResourceType: templateDefinitionKind, SourceID: s.tenantSourceID(),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list notification template definitions: %w", err)
@@ -267,7 +267,7 @@ func (s *Store) publishTemplateRecord(ctx context.Context, record template.Recor
 		Owner: metadatasdk.DefinitionOwnerNotification, ResourceType: templateDefinitionKind,
 		ResourceKey: s.templateDefinitionKey(record.Key), ExpectedCurrentVersionID: expectedRevision,
 		SchemaVersion: templateRecordSchema + ":" + hash, SchemaHash: hash, Name: record.Key, Payload: raw,
-		SourceKind: templateDefinitionSourceKind, SourceID: s.workspaceSourceID(), PublishedBy: actor,
+		SourceKind: templateDefinitionSourceKind, SourceID: s.tenantSourceID(), PublishedBy: actor,
 	})
 	return mapDefinitionConflict(err)
 }
@@ -319,22 +319,22 @@ func (s *Store) templateRecordDefinition(ctx context.Context, key string) (metad
 	return value, found, nil
 }
 
-func (s *Store) workspaceSourceID() string {
-	hash := workspaceIdentityHash(s.workspaceID.String())
-	return "workspace:" + hex.EncodeToString(hash[:])
+func (s *Store) tenantSourceID() string {
+	hash := tenantIdentityHash(s.tenantID.String())
+	return "tenant:" + hex.EncodeToString(hash[:])
 }
 
 func (s *Store) templateDefinitionKey(key string) string {
-	workspaceHash := workspaceIdentityHash(s.workspaceID.String())
+	tenantHash := tenantIdentityHash(s.tenantID.String())
 	templateHash := sha256.Sum256([]byte(strings.TrimSpace(key)))
-	return "workspace:" + hex.EncodeToString(workspaceHash[:8]) + ":template:" + hex.EncodeToString(templateHash[:16])
+	return "tenant:" + hex.EncodeToString(tenantHash[:8]) + ":template:" + hex.EncodeToString(templateHash[:16])
 }
 
 func (s *Store) templateVersionDefinitionKey(key string, version int) string {
 	return s.templateDefinitionKey(key) + ":version:" + strconv.Itoa(version)
 }
 
-func workspaceIdentityHash(value string) [32]byte {
+func tenantIdentityHash(value string) [32]byte {
 	return sha256.Sum256([]byte(strings.TrimSpace(value)))
 }
 

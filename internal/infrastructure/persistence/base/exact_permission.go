@@ -17,17 +17,17 @@ var ErrExactPermissionDenied = errors.New("notification exact permission data sc
 
 // ExactPermission is request-local proof that Identity granted one exact
 // Notification permission with unrestricted data scope. Notification has only
-// workspace-owned data, so it intentionally implements no second RecordScope
+// tenant-owned data, so it intentionally implements no second RecordScope
 // protocol and no owner/org row filtering.
 type ExactPermission struct{ key string }
 
-func NewExactPermission(principal identitysdk.Principal, permissionKey, workspaceID string, now time.Time) (*ExactPermission, error) {
-	permissionKey, workspaceID = strings.TrimSpace(permissionKey), strings.TrimSpace(workspaceID)
+func NewExactPermission(principal identitysdk.Principal, permissionKey, tenantID string, now time.Time) (*ExactPermission, error) {
+	permissionKey, tenantID = strings.TrimSpace(permissionKey), strings.TrimSpace(tenantID)
 	separator := strings.LastIndexByte(permissionKey, '.')
 	if separator <= 0 || separator == len(permissionKey)-1 || principal.AccessBundle == nil || !principal.HasPermission(permissionKey) {
 		return nil, ErrExactPermissionDenied
 	}
-	if !principal.Known || strings.TrimSpace(principal.WorkspaceID) != workspaceID || strings.TrimSpace(string(principal.AccessBundle.Subject.WorkspaceID)) != workspaceID {
+	if !principal.Known || strings.TrimSpace(principal.TenantID) != tenantID || strings.TrimSpace(string(principal.AccessBundle.Subject.TenantID)) != tenantID {
 		return nil, ErrExactPermissionDenied
 	}
 	resource, action := identitysdk.ResourceType(permissionKey[:separator]), identitysdk.Action(permissionKey[separator+1:])
@@ -62,7 +62,7 @@ func (a *ExactPermission) Key() string {
 }
 
 // Predicate is nil by design: canonical `all` adds no data WHERE clause.
-// Callers independently use domainry-orm workspace builders for tenant scope.
+// Callers independently use domainry-orm tenant builders for tenant scope.
 func (*ExactPermission) Predicate(map[string]string) (query.Predicate, error) { return nil, nil }
 
 func (*ExactPermission) ValidateColumns(map[string]string) error { return nil }

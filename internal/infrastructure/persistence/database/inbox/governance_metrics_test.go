@@ -16,12 +16,12 @@ func TestGovernanceMetricsAggregateInboxAndFailureEvidence(t *testing.T) {
 	if err := store.Materialize(t.Context(), event, items); err != nil {
 		t.Fatal(err)
 	}
-	_, err := db.Exec(`INSERT INTO _notification_delivery_attempts (workspace_id, attempt_kind, event_id, delivery_id, event_type, source, source_event_id, channel, stage, error_code, attempt, disposition, retryable, next_attempt_at, fencing_token, occurred_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		"workspace-1", "event", event.EventID, "", event.EventType, event.Source, event.SourceEventID, "", "materialization", "backend.notification.failed", 1, "dead_letter", 0, 0, 1, notification.TimestampMillis(event.OccurredAt))
+	_, err := db.Exec(`INSERT INTO _notification_delivery_attempts (tenant_id, attempt_kind, event_id, delivery_id, event_type, source, source_event_id, channel, stage, error_code, attempt, disposition, retryable, next_attempt_at, fencing_token, occurred_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		"tenant-1", "event", event.EventID, "", event.EventType, event.Source, event.SourceEventID, "", "materialization", "backend.notification.failed", 1, "dead_letter", 0, 0, 1, notification.TimestampMillis(event.OccurredAt))
 	if err != nil {
 		t.Fatal(err)
 	}
-	metrics, err := store.GovernanceMetrics(t.Context(), "workspace-1", "2026-08-24T00:00:00.000000000Z")
+	metrics, err := store.GovernanceMetrics(t.Context(), "tenant-1", "2026-08-24T00:00:00.000000000Z")
 	if err != nil {
 		t.Fatal(err)
 	}

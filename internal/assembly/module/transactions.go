@@ -76,14 +76,14 @@ func (m moduleTransactions) EventCommitted(ctx context.Context, identity moduleh
 	if m.binding == nil || m.binding.store == nil {
 		return false, fmt.Errorf("notification Module transaction boundary is unavailable")
 	}
-	workspaceID, err := notification.NewWorkspaceID(identity.WorkspaceID)
+	tenantID, err := notification.NewTenantID(identity.TenantID)
 	if err != nil {
 		return false, err
 	}
 	if strings.TrimSpace(identity.Source) == "" || strings.TrimSpace(identity.SourceEventID) == "" {
 		return false, fmt.Errorf("notification event source identity is incomplete")
 	}
-	return m.binding.store.EventCommitted(ctx, workspaceID, strings.TrimSpace(identity.Source), strings.TrimSpace(identity.SourceEventID))
+	return m.binding.store.EventCommitted(ctx, tenantID, strings.TrimSpace(identity.Source), strings.TrimSpace(identity.SourceEventID))
 }
 
 var _ modulehost.TransactionalBinding = (*binding)(nil)

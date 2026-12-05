@@ -63,7 +63,7 @@ func (applicationIdentityStub) Projection() identitysdk.Projection { return proj
 func (applicationPrincipalResolverStub) Resolve(ctx context.Context, request identitysdk.PrincipalResolutionRequest) (identitysdk.PrincipalResolution, error) {
 	bundle := identitysdk.AccessBundle{FunctionGrants: []identitysdk.FunctionGrant{{Resource: "*", Action: "*", Effect: identitysdk.EffectAllow}}}
 	return identitysdk.PrincipalResolution{
-		Principal:    identitysdk.Principal{Known: true, WorkspaceID: requestcontext.WorkspaceID(ctx), UserID: string(request.SubjectID), AccessBundle: &bundle},
+		Principal:    identitysdk.Principal{Known: true, TenantID: requestcontext.TenantID(ctx), UserID: string(request.SubjectID), AccessBundle: &bundle},
 		AccessBundle: bundle,
 	}, nil
 }
@@ -114,7 +114,7 @@ func TestSQLApplicationFactoryOpensSharedSaaSDomainApplication(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	application := notificationsdk.ApplicationRef{WorkspaceID: "workspace", ApplicationKey: "application"}
+	application := notificationsdk.ApplicationRef{TenantID: "tenant", ApplicationKey: "application"}
 	binding, err := factory.OpenSaaS(t.Context(), application, applicationIdentityStub{})
 	if err != nil {
 		t.Fatal(err)
@@ -125,11 +125,11 @@ func TestSQLApplicationFactoryOpensSharedSaaSDomainApplication(t *testing.T) {
 	if workers, local := binding.LocalWorkers(); !local || workers == nil {
 		t.Fatal("server-owned workers are unavailable")
 	}
-	intent := contract.NotificationIntent{WorkspaceID: "another-workspace", SourceEventID: "source", EventType: "report.completed", RecipientUserIDs: []string{"user"}, OccurredAt: "2026-08-28T00:00:00.000000000Z", SubjectType: "report", SubjectID: "report", SubjectVersion: "one"}
+	intent := contract.NotificationIntent{TenantID: "another-tenant", SourceEventID: "source", EventType: "report.completed", RecipientUserIDs: []string{"user"}, OccurredAt: "2026-08-28T00:00:00.000000000Z", SubjectType: "report", SubjectID: "report", SubjectVersion: "one"}
 	if _, _, err := binding.Publisher().PublishIntent(t.Context(), intent); err == nil {
-		t.Fatal("cross-workspace publication was accepted")
+		t.Fatal("cross-tenant publication was accepted")
 	}
-	intent.WorkspaceID = application.WorkspaceID
+	intent.TenantID = application.TenantID
 	first, created, err := binding.Publisher().PublishIntent(t.Context(), intent)
 	if err != nil || !created {
 		t.Fatalf("first ingest created=%v event=%+v err=%v", created, first, err)
@@ -179,7 +179,7 @@ func TestRemotePublicationReconcilesResponseLossWithoutDuplicateIngest(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	application := notificationsdk.ApplicationRef{WorkspaceID: "workspace", ApplicationKey: "application"}
+	application := notificationsdk.ApplicationRef{TenantID: "tenant", ApplicationKey: "application"}
 	local, err := factory.OpenSaaS(t.Context(), application, applicationIdentityStub{})
 	if err != nil {
 		t.Fatal(err)
@@ -218,13 +218,13 @@ func TestRemotePublicationReconcilesResponseLossWithoutDuplicateIngest(t *testin
 			t.Fatalf("SaaS route %d drifted from the source-owned Action manifest", index)
 		}
 	}
-	intent := contract.NotificationIntent{WorkspaceID: "workspace", SourceEventID: "source", EventType: "report.completed", RecipientUserIDs: []string{"user"}, OccurredAt: "2026-08-29T00:00:00Z", SubjectType: "report", SubjectID: "report", SubjectVersion: "one"}
+	intent := contract.NotificationIntent{TenantID: "tenant", SourceEventID: "source", EventType: "report.completed", RecipientUserIDs: []string{"user"}, OccurredAt: "2026-08-29T00:00:00Z", SubjectType: "report", SubjectID: "report", SubjectVersion: "one"}
 	event, created, err := remoteBinding.Publisher().PublishIntent(t.Context(), intent)
 	if err != nil || created || event.EventID == "" || !transport.lost {
 		t.Fatalf("event=%+v created=%v response_lost=%v err=%v", event, created, transport.lost, err)
 	}
 	var rows int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM _notification_events WHERE workspace_id = ? AND source_event_id = ?`, application.WorkspaceID, intent.SourceEventID).Scan(&rows); err != nil {
+	if err := db.QueryRow(`SELECT COUNT(*) FROM _notification_events WHERE tenant_id = ? AND source_event_id = ?`, application.TenantID, intent.SourceEventID).Scan(&rows); err != nil {
 		t.Fatal(err)
 	}
 	if rows != 1 {
@@ -232,21 +232,21 @@ func TestRemotePublicationReconcilesResponseLossWithoutDuplicateIngest(t *testin
 	}
 }
 
-func TestExactQueueScopeRejectsCrossWorkspaceRegistration(t *testing.T) {
-	scope := exactQueueScope{workspaceID: "workspace"}
+func TestExactQueueScopeRejectsCrossTenantRegistration(t *testing.T) {
+	scope := exactQueueScope{tenantID: "tenant"}
 	if err := scope.Register(t.Context(), nil, "inbox", "other", "now"); err == nil {
-		t.Fatal("cross-workspace queue scope was accepted")
+		t.Fatal("cross-tenant queue scope was accepted")
 	}
-	values, err := scope.Workspaces(t.Context(), nil, "inbox", 10)
-	if err != nil || len(values) != 1 || values[0] != "workspace" {
+	values, err := scope.Tenants(t.Context(), nil, "inbox", 10)
+	if err != nil || len(values) != 1 || values[0] != "tenant" {
 		t.Fatalf("values=%v err=%v", values, err)
 	}
 }
 
 func TestRemoteDeliveryGatewayAdapterPreservesStablePlanIdentity(t *testing.T) {
 	remote := &remoteGatewayStub{}
-	adapter := remoteDeliveryGatewayAdapter{application: notificationsdk.ApplicationRef{WorkspaceID: "workspace", ApplicationKey: "application"}, gateway: remote}
-	receipt, err := adapter.Dispatch(t.Context(), modulehost.DeliveryRequest{WorkspaceID: "workspace", PlanID: "plan", EventID: "event", Channel: "email", ConnectorKey: "smtp", Operation: "send", CreatedAt: "now"})
+	adapter := remoteDeliveryGatewayAdapter{application: notificationsdk.ApplicationRef{TenantID: "tenant", ApplicationKey: "application"}, gateway: remote}
+	receipt, err := adapter.Dispatch(t.Context(), modulehost.DeliveryRequest{TenantID: "tenant", PlanID: "plan", EventID: "event", Channel: "email", ConnectorKey: "smtp", Operation: "send", CreatedAt: "now"})
 	if err != nil || receipt.MessageID != "remote-message" {
 		t.Fatalf("receipt=%+v err=%v", receipt, err)
 	}

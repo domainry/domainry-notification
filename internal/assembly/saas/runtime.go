@@ -25,8 +25,8 @@ import (
 )
 
 // ApplicationFactory opens one Notification application against
-// service-owned, workspace-scoped persistence. Implementations must never borrow
-// a Runtime database and must preserve workspace/application isolation.
+// service-owned, tenant-scoped persistence. Implementations must never borrow
+// a Runtime database and must preserve tenant/application isolation.
 type ApplicationFactory interface {
 	OpenSaaS(context.Context, notificationsdk.ApplicationRef, identitysdk.Binding) (notificationsdk.Binding, error)
 }
@@ -288,5 +288,5 @@ func (r *Runtime) processDue(ctx context.Context) (worker.TickResult, error) {
 }
 
 func applicationKey(application notificationsdk.ApplicationRef) string {
-	return url.PathEscape(strings.TrimSpace(application.WorkspaceID)) + "/" + url.PathEscape(strings.TrimSpace(application.ApplicationKey))
+	return url.PathEscape(strings.TrimSpace(application.TenantID)) + "/" + url.PathEscape(strings.TrimSpace(application.ApplicationKey))
 }

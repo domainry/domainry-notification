@@ -18,27 +18,27 @@ import (
 	"github.com/domainry/domainry-orm/sqlhost"
 )
 
-// WorkspaceScope attaches the tenant scope required by a host database layer
+// TenantScope attaches the tenant scope required by a host database layer
 // such as PostgreSQL RLS. A host without context-based scoping returns ctx.
-type WorkspaceScope interface {
-	Context(context.Context, notification.WorkspaceID) context.Context
+type TenantScope interface {
+	Context(context.Context, notification.TenantID) context.Context
 }
 
 // QueueScopeIndex remains host-owned because it is shared by every Runtime
 // worker, not notification state. Register must use the supplied executor so it
 // can participate in the same transaction as the durable task.
 type QueueScopeIndex interface {
-	Register(context.Context, sqlhost.Executor, notification.WorkKind, notification.WorkspaceID, string) error
-	Workspaces(context.Context, sqlhost.Queryer, notification.WorkKind, int) ([]notification.WorkspaceID, error)
+	Register(context.Context, sqlhost.Executor, notification.WorkKind, notification.TenantID, string) error
+	Tenants(context.Context, sqlhost.Queryer, notification.WorkKind, int) ([]notification.TenantID, error)
 }
 
 type Config struct {
 	Database        sqlhost.Database
 	Dialect         modulehost.Dialect
-	WorkspaceScope  WorkspaceScope
+	TenantScope     TenantScope
 	QueueScopes     QueueScopeIndex
 	Clock           notification.Clock
-	WorkspaceID     notification.WorkspaceID
+	TenantID        notification.TenantID
 	DefinitionStore metadatasdk.DefinitionStore
 	OperationStore  modulehost.ManagedOperationStore
 	ControlStore    modulehost.OperationControlStore
@@ -55,30 +55,30 @@ type Store struct {
 }
 
 func New(config Config) (*Store, error) {
-	if config.Database == nil || config.Dialect == nil || config.WorkspaceScope == nil || config.QueueScopes == nil || config.Clock == nil || config.WorkspaceID == "" {
+	if config.Database == nil || config.Dialect == nil || config.TenantScope == nil || config.QueueScopes == nil || config.Clock == nil || config.TenantID == "" {
 		return nil, ErrIncompleteConfig
 	}
 	sqlStore := base.NewSQLStore(config.Database, config.Dialect)
 	return &Store{
 		inboxPersistence: &inboxPersistence{inboxstore.New(inboxstore.Config{
-			SQLStore: sqlStore, WorkspaceScope: config.WorkspaceScope, Clock: config.Clock, WorkspaceID: config.WorkspaceID,
+			SQLStore: sqlStore, TenantScope: config.TenantScope, Clock: config.Clock, TenantID: config.TenantID,
 		})},
 		deliveryPersistence: &deliveryPersistence{deliverystore.New(deliverystore.Config{
-			SQLStore: sqlStore, WorkspaceScope: config.WorkspaceScope, QueueScopes: config.QueueScopes, WorkspaceID: config.WorkspaceID, DefinitionStore: config.DefinitionStore,
+			SQLStore: sqlStore, TenantScope: config.TenantScope, QueueScopes: config.QueueScopes, TenantID: config.TenantID, DefinitionStore: config.DefinitionStore,
 		})},
 		eventPersistence: &eventPersistence{eventstore.New(eventstore.Config{
-			SQLStore: sqlStore, WorkspaceScope: config.WorkspaceScope, QueueScopes: config.QueueScopes,
+			SQLStore: sqlStore, TenantScope: config.TenantScope, QueueScopes: config.QueueScopes,
 		})},
 		templatePersistence: &templatePersistence{templatestore.New(templatestore.Config{
-			SQLStore: sqlStore, Clock: config.Clock, WorkspaceID: config.WorkspaceID, DefinitionStore: config.DefinitionStore, OperationStore: config.OperationStore,
+			SQLStore: sqlStore, Clock: config.Clock, TenantID: config.TenantID, DefinitionStore: config.DefinitionStore, OperationStore: config.OperationStore,
 		})},
 		lifecyclePersistence:   &lifecyclePersistence{lifecyclestore.New(lifecyclestore.Config{SQLStore: sqlStore, Archives: config.ArchiveStore})},
-		portabilityPersistence: &portabilityPersistence{portabilitystore.New(portabilitystore.Config{SQLStore: sqlStore, WorkspaceScope: config.WorkspaceScope, Controls: config.ControlStore})},
+		portabilityPersistence: &portabilityPersistence{portabilitystore.New(portabilitystore.Config{SQLStore: sqlStore, TenantScope: config.TenantScope, Controls: config.ControlStore})},
 	}, nil
 }
 
-func ValidateExactPermission(principal identitysdk.Principal, permissionKey string, workspaceID notification.WorkspaceID, now time.Time) error {
-	_, err := base.NewExactPermission(principal, permissionKey, workspaceID.String(), now)
+func ValidateExactPermission(principal identitysdk.Principal, permissionKey string, tenantID notification.TenantID, now time.Time) error {
+	_, err := base.NewExactPermission(principal, permissionKey, tenantID.String(), now)
 	return err
 }
 

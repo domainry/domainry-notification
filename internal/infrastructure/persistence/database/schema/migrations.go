@@ -16,7 +16,7 @@ type Profile interface {
 }
 
 type ApplicationScope struct {
-	WorkspaceID, ApplicationKey string
+	TenantID, ApplicationKey string
 }
 
 // SchemaMigration is one ordered, immutable schema change. Hosts execute and
@@ -35,12 +35,12 @@ func SchemaMigrations(profile Profile, dialect modulehost.Dialect, tablePrefix s
 }
 
 // ApplicationSchemaMigrations renders the standalone SaaS schema for one
-// exact application namespace. Every row carries workspace and application
+// exact application namespace. Every row carries tenant and application
 // ownership, including system-scoped template/policy rows. Each standalone
 // database is bound to exactly one application.
 func ApplicationSchemaMigrations(profile Profile, dialect modulehost.Dialect, tablePrefix string, scope ApplicationScope) ([]SchemaMigration, error) {
-	scope.WorkspaceID, scope.ApplicationKey = strings.TrimSpace(scope.WorkspaceID), strings.TrimSpace(scope.ApplicationKey)
-	if scope.WorkspaceID == "" || scope.ApplicationKey == "" {
+	scope.TenantID, scope.ApplicationKey = strings.TrimSpace(scope.TenantID), strings.TrimSpace(scope.ApplicationKey)
+	if scope.TenantID == "" || scope.ApplicationKey == "" {
 		return nil, fmt.Errorf("notification SaaS application scope is incomplete")
 	}
 	statements, err := renderBaseSchema(profile, tablePrefix, dialect, &scope)
@@ -133,7 +133,7 @@ func renderSchema(profile Profile, indexPrefix string, dialect modulehost.Dialec
 			}
 			definitions[index] = definition
 		}
-		primaryColumns = workspaceFirstPrimaryKey(primaryColumns)
+		primaryColumns = tenantFirstPrimaryKey(primaryColumns)
 		create := ormschema.NewTable(dialect, table.name).Columns(definitions...)
 		for _, ownership := range SchemaOwnership() {
 			if ownership.Name == table.name && ownership.EntityIDColumn != "" {
@@ -163,13 +163,13 @@ func renderSchema(profile Profile, indexPrefix string, dialect modulehost.Dialec
 	return statements, nil
 }
 
-func workspaceFirstPrimaryKey(columns []string) []string {
+func tenantFirstPrimaryKey(columns []string) []string {
 	for index, column := range columns {
-		if column != "workspace_id" || index == 0 {
+		if column != "tenant_id" || index == 0 {
 			continue
 		}
 		ordered := make([]string, 0, len(columns))
-		ordered = append(ordered, "workspace_id")
+		ordered = append(ordered, "tenant_id")
 		ordered = append(ordered, columns[:index]...)
 		ordered = append(ordered, columns[index+1:]...)
 		return ordered

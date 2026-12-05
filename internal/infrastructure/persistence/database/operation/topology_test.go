@@ -52,7 +52,7 @@ func TestFoundationOperationsCompositionSharesModuleDatabaseAndIsolatesSaaSDatab
 		t.Fatal(err)
 	}
 	command := sharedoperation.Command{
-		OperationID: "op_00000000000000000000000000000001", Scope: sharedoperation.Scope{WorkspaceID: "workspace-1", ResourceType: "notification_template", ResourceID: "welcome"},
+		OperationID: "op_00000000000000000000000000000001", Scope: sharedoperation.Scope{TenantID: "tenant-1", ResourceType: "notification_template", ResourceID: "welcome"},
 		Owner: "notification", Kind: "template_publication", ActionKey: "notification.template.publish",
 		IdempotencyKey: "publish-welcome", RequestFingerprint: "sha256:one", RequestedBy: "user-1",
 		Reason: "publish template", StatusURL: "/operations/operation-1", CreatedAt: time.Date(2026, 9, 23, 8, 0, 0, 0, time.UTC),

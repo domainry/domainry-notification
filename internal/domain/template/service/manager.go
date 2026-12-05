@@ -207,7 +207,7 @@ func (m *Manager) Disable(ctx context.Context, key, expectedUpdatedAt, actor str
 	return record, nil
 }
 
-func (m *Manager) Preview(ctx context.Context, workspaceID notification.WorkspaceID, key, locale string, recipients []notification.UserID, variables map[string]any) (Rendered, error) {
+func (m *Manager) Preview(ctx context.Context, tenantID notification.TenantID, key, locale string, recipients []notification.UserID, variables map[string]any) (Rendered, error) {
 	record, found, err := m.store.Get(ctx, strings.TrimSpace(key))
 	if err != nil {
 		return Rendered{}, err
@@ -222,15 +222,15 @@ func (m *Manager) Preview(ctx context.Context, workspaceID notification.Workspac
 	if value == nil {
 		return Rendered{}, notification.NewError(notification.ErrorNotFound, "backend.notification.template_content_not_found", nil, map[string]any{"template_key": key})
 	}
-	return m.engine.RenderTemplate(ctx, *value, RenderRequest{WorkspaceID: workspaceID, TemplateKey: key, Locale: locale, Recipients: recipients, Variables: variables})
+	return m.engine.RenderTemplate(ctx, *value, RenderRequest{TenantID: tenantID, TemplateKey: key, Locale: locale, Recipients: recipients, Variables: variables})
 }
 
-func (m *Manager) PreviewTemplate(ctx context.Context, workspaceID notification.WorkspaceID, value Template, locale string, recipients []notification.UserID, variables map[string]any) (Rendered, error) {
+func (m *Manager) PreviewTemplate(ctx context.Context, tenantID notification.TenantID, value Template, locale string, recipients []notification.UserID, variables map[string]any) (Rendered, error) {
 	value.Status = "draft"
 	if value.Version < 1 {
 		value.Version = 1
 	}
-	return m.engine.RenderTemplate(ctx, value, RenderRequest{WorkspaceID: workspaceID, TemplateKey: value.Key, Locale: locale, Recipients: recipients, Variables: variables})
+	return m.engine.RenderTemplate(ctx, value, RenderRequest{TenantID: tenantID, TemplateKey: value.Key, Locale: locale, Recipients: recipients, Variables: variables})
 }
 
 func (m *Manager) ensureEditable(ctx context.Context, value Template) error {

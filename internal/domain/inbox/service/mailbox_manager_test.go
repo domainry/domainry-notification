@@ -41,17 +41,17 @@ func (s *mailboxStore) MarkAllRead(context.Context, inbox.Query, string) (int, e
 
 type delegationStore struct{ saved inbox.Delegation }
 
-func (*delegationStore) ListDelegations(context.Context, notification.WorkspaceID, notification.UserID) ([]inbox.Delegation, error) {
+func (*delegationStore) ListDelegations(context.Context, notification.TenantID, notification.UserID) ([]inbox.Delegation, error) {
 	return nil, nil
 }
 func (s *delegationStore) SaveDelegation(_ context.Context, value inbox.Delegation) (inbox.Delegation, error) {
 	s.saved = value
 	return value, nil
 }
-func (*delegationStore) DeleteDelegation(context.Context, notification.WorkspaceID, notification.UserID, string) (bool, error) {
+func (*delegationStore) DeleteDelegation(context.Context, notification.TenantID, notification.UserID, string) (bool, error) {
 	return true, nil
 }
-func (*delegationStore) ListActiveDelegatedOwnerIDs(context.Context, notification.WorkspaceID, notification.UserID, string) ([]notification.UserID, error) {
+func (*delegationStore) ListActiveDelegatedOwnerIDs(context.Context, notification.TenantID, notification.UserID, string) ([]notification.UserID, error) {
 	return nil, nil
 }
 
@@ -78,7 +78,7 @@ func newMailboxManager(t *testing.T, mailboxes inbox.MailboxStore, delegations i
 func TestMailboxManagerScopesPersonalMutationAndUsesUTC(t *testing.T) {
 	store := &mailboxStore{item: inbox.Item{ID: 1, ItemID: "item-1"}}
 	manager := newMailboxManager(t, store, nil)
-	query := inbox.Query{WorkspaceID: " workspace-1 ", ViewerUserID: " user-1 ", Scope: inbox.ScopeMine}
+	query := inbox.Query{TenantID: " tenant-1 ", ViewerUserID: " user-1 ", Scope: inbox.ScopeMine}
 	if _, err := manager.SetRead(t.Context(), query, "item-1", true); err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestMailboxManagerDelegationUsesStableIdentity(t *testing.T) {
 	mailboxes, delegations := &mailboxStore{}, &delegationStore{}
 	manager := newMailboxManager(t, mailboxes, delegations)
 	value, err := manager.SaveDelegation(t.Context(), inbox.Delegation{
-		WorkspaceID: "workspace-1", OwnerUserID: "owner-1", DelegateUserID: "delegate-1",
+		TenantID: "tenant-1", OwnerUserID: "owner-1", DelegateUserID: "delegate-1",
 		StartsAt: "2026-08-24T00:00:00+08:00", EndsAt: "2026-08-25T00:00:00+08:00", Enabled: true,
 	})
 	if err != nil {
@@ -110,7 +110,7 @@ func TestMailboxManagerDelegationUsesStableIdentity(t *testing.T) {
 	if value.DelegationID == "" || value.StartsAt != "2026-08-23T16:00:00.000000000Z" {
 		t.Fatalf("delegation=%+v", value)
 	}
-	if _, err := manager.SaveDelegation(t.Context(), inbox.Delegation{WorkspaceID: "workspace-1", OwnerUserID: "owner-1", DelegateUserID: "owner-1"}); notification.ErrorCode(err) != "backend.notification.inbox_delegation_invalid" {
+	if _, err := manager.SaveDelegation(t.Context(), inbox.Delegation{TenantID: "tenant-1", OwnerUserID: "owner-1", DelegateUserID: "owner-1"}); notification.ErrorCode(err) != "backend.notification.inbox_delegation_invalid" {
 		t.Fatalf("error=%v", err)
 	}
 }

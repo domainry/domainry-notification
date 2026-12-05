@@ -103,7 +103,7 @@ func (b *binding) authenticate(ctx context.Context, authority notificationsdk.Us
 	if err != nil {
 		return identitysdk.Principal{}, err
 	}
-	if !principal.Known || strings.TrimSpace(principal.WorkspaceID) != b.application.WorkspaceID || strings.TrimSpace(principal.UserID) == "" ||
+	if !principal.Known || strings.TrimSpace(principal.TenantID) != b.application.TenantID || strings.TrimSpace(principal.UserID) == "" ||
 		principal.AccessBundle == nil {
 		return identitysdk.Principal{}, &notificationsdk.Error{Class: notificationsdk.ErrorClassForbidden, Code: "notification.application_scope_mismatch"}
 	}
@@ -121,20 +121,20 @@ func (b *binding) authorizeAction(ctx context.Context, authority notificationsdk
 		return identitysdk.Principal{}, &notificationsdk.Error{Class: notificationsdk.ErrorClassForbidden, Code: "notification.permission_denied"}
 	}
 	// The repository boundary validates the same exact key and rejects every
-	// canonical data scope except `all`. Workspace builders remain responsible
+	// canonical data scope except `all`. Tenant builders remain responsible
 	// for tenant isolation.
 	now := time.Now().UTC()
 	if b.clock != nil {
 		now = b.clock.Now().UTC()
 	}
-	if err := sqlstore.ValidateExactPermission(principal, actionKey, notification.WorkspaceID(b.application.WorkspaceID), now); err != nil {
+	if err := sqlstore.ValidateExactPermission(principal, actionKey, notification.TenantID(b.application.TenantID), now); err != nil {
 		return identitysdk.Principal{}, &notificationsdk.Error{Class: notificationsdk.ErrorClassForbidden, Code: "notification.permission_denied", Cause: err}
 	}
 	if !reauthorize {
 		return principal, nil
 	}
 	facts := identitysdk.ResourceFacts{
-		"workspace_id": b.application.WorkspaceID, "application_key": b.application.ApplicationKey,
+		"tenant_id": b.application.TenantID, "application_key": b.application.ApplicationKey,
 	}
 	decision, err := b.identity.Authorization().Reauthorize(ctx, identitysdk.DecisionRequest{
 		Identity: identitysdk.RequestIdentity{Principal: principal, AccessToken: authority.AccessToken},
@@ -155,7 +155,7 @@ func inboxQuery(value contract.NotificationInboxQuery, principal identitysdk.Pri
 	if err != nil {
 		return query, err
 	}
-	query.WorkspaceID = notification.WorkspaceID(principal.WorkspaceID)
+	query.TenantID = notification.TenantID(principal.TenantID)
 	query.ViewerUserID = notification.UserID(principal.UserID)
 	query.ReportingUserIDs = make([]notification.UserID, 0, len(principal.ReportingScopeUserIDs))
 	for _, userID := range principal.ReportingScopeUserIDs {
@@ -176,7 +176,7 @@ func (b *binding) beginMigrationSensitiveWrite(ctx context.Context) (func(), err
 		return nil, &notificationsdk.Error{Class: notificationsdk.ErrorClassUnavailable, Code: "notification.binding_unavailable", Retryable: true}
 	}
 	b.migrationMu.RLock()
-	status, err := b.store.MigrationStatus(ctx, b.application.WorkspaceID)
+	status, err := b.store.MigrationStatus(ctx, b.application.TenantID)
 	if err != nil {
 		b.migrationMu.RUnlock()
 		return nil, err
@@ -197,7 +197,7 @@ func (s modulePublisher) PublishIntent(ctx context.Context, value contract.Notif
 	if err := value.Validate(); err != nil {
 		return contract.NotificationEvent{}, false, err
 	}
-	if value.WorkspaceID != s.b.application.WorkspaceID {
+	if value.TenantID != s.b.application.TenantID {
 		return contract.NotificationEvent{}, false, &notificationsdk.Error{Class: notificationsdk.ErrorClassForbidden, Code: "notification.application_scope_mismatch"}
 	}
 	source, err := convert[inbox.Intent](value)
@@ -244,7 +244,7 @@ func (s moduleInbox) scopeForAction(ctx context.Context, a notificationsdk.UserA
 		return principal, query, err
 	}
 	if q.Scope == contract.NotificationInboxScopeDelegated {
-		owners, ownerErr := s.b.mailbox.ActiveDelegatedOwnerIDs(ctx, notification.WorkspaceID(principal.WorkspaceID), notification.UserID(principal.UserID))
+		owners, ownerErr := s.b.mailbox.ActiveDelegatedOwnerIDs(ctx, notification.TenantID(principal.TenantID), notification.UserID(principal.UserID))
 		if ownerErr != nil {
 			return principal, query, ownerErr
 		}
@@ -384,7 +384,7 @@ func (s moduleInbox) ListDelegations(ctx context.Context, a notificationsdk.User
 	if err != nil {
 		return nil, err
 	}
-	values, err := s.b.mailbox.ListDelegations(ctx, notification.WorkspaceID(p.WorkspaceID), notification.UserID(p.UserID))
+	values, err := s.b.mailbox.ListDelegations(ctx, notification.TenantID(p.TenantID), notification.UserID(p.UserID))
 	if err != nil {
 		return nil, err
 	}
@@ -400,7 +400,7 @@ func (s moduleInbox) SaveDelegation(ctx context.Context, a notificationsdk.UserA
 	if err != nil {
 		return contract.NotificationInboxDelegation{}, err
 	}
-	v.WorkspaceID = p.WorkspaceID
+	v.TenantID = p.TenantID
 	v.OwnerUserID = p.UserID
 	source, err := convert[inbox.Delegation](v)
 	if err != nil {
@@ -422,14 +422,14 @@ func (s moduleInbox) DeleteDelegation(ctx context.Context, a notificationsdk.Use
 	if err != nil {
 		return err
 	}
-	return s.b.mailbox.DeleteDelegation(ctx, notification.WorkspaceID(p.WorkspaceID), notification.UserID(p.UserID), id)
+	return s.b.mailbox.DeleteDelegation(ctx, notification.TenantID(p.TenantID), notification.UserID(p.UserID), id)
 }
 func (s moduleInbox) ListDelegatedOwnerIDs(ctx context.Context, a notificationsdk.UserAuthority) ([]string, error) {
 	p, err := s.principalForAction(ctx, a, "delegated_owners.list", false)
 	if err != nil {
 		return nil, err
 	}
-	values, err := s.b.mailbox.ActiveDelegatedOwnerIDs(ctx, notification.WorkspaceID(p.WorkspaceID), notification.UserID(p.UserID))
+	values, err := s.b.mailbox.ActiveDelegatedOwnerIDs(ctx, notification.TenantID(p.TenantID), notification.UserID(p.UserID))
 	if err != nil {
 		return nil, err
 	}
@@ -444,7 +444,7 @@ func (s moduleInbox) ListSavedViews(ctx context.Context, a notificationsdk.UserA
 	if err != nil {
 		return nil, err
 	}
-	values, err := s.b.mailbox.ListSavedViews(ctx, notification.WorkspaceID(p.WorkspaceID), notification.UserID(p.UserID))
+	values, err := s.b.mailbox.ListSavedViews(ctx, notification.TenantID(p.TenantID), notification.UserID(p.UserID))
 	if err != nil {
 		return nil, err
 	}
@@ -464,7 +464,7 @@ func (s moduleInbox) SaveSavedView(ctx context.Context, a notificationsdk.UserAu
 	if err != nil {
 		return contract.NotificationInboxSavedView{}, err
 	}
-	value, err := s.b.mailbox.SaveSavedView(ctx, notification.WorkspaceID(p.WorkspaceID), notification.UserID(p.UserID), source)
+	value, err := s.b.mailbox.SaveSavedView(ctx, notification.TenantID(p.TenantID), notification.UserID(p.UserID), source)
 	if err != nil {
 		return contract.NotificationInboxSavedView{}, err
 	}
@@ -480,14 +480,14 @@ func (s moduleInbox) DeleteSavedView(ctx context.Context, a notificationsdk.User
 	if err != nil {
 		return err
 	}
-	return s.b.mailbox.DeleteSavedView(ctx, notification.WorkspaceID(p.WorkspaceID), notification.UserID(p.UserID), key)
+	return s.b.mailbox.DeleteSavedView(ctx, notification.TenantID(p.TenantID), notification.UserID(p.UserID), key)
 }
 func (s moduleInbox) GetPreference(ctx context.Context, a notificationsdk.UserAuthority) (contract.NotificationRecipientPreference, error) {
 	p, err := s.principalForAction(ctx, a, "preference.get", false)
 	if err != nil {
 		return contract.NotificationRecipientPreference{}, err
 	}
-	value, found, err := s.b.policy.GetRecipientPreference(ctx, notification.WorkspaceID(p.WorkspaceID), notification.UserID(p.UserID))
+	value, found, err := s.b.policy.GetRecipientPreference(ctx, notification.TenantID(p.TenantID), notification.UserID(p.UserID))
 	if err != nil {
 		return contract.NotificationRecipientPreference{}, err
 	}
@@ -511,7 +511,7 @@ func (s moduleInbox) SavePreference(ctx context.Context, a notificationsdk.UserA
 	if err != nil {
 		return contract.NotificationRecipientPreference{}, err
 	}
-	value, err := s.b.policy.SaveRecipientPreference(ctx, notification.WorkspaceID(p.WorkspaceID), source, p.UserID)
+	value, err := s.b.policy.SaveRecipientPreference(ctx, notification.TenantID(p.TenantID), source, p.UserID)
 	if err != nil {
 		return contract.NotificationRecipientPreference{}, err
 	}

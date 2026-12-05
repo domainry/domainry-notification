@@ -20,12 +20,12 @@ type DeadLetter struct {
 	UpdatedAt     string
 }
 
-// ListDeadLetters uses the workspace/id index for bounded, stable pagination.
-func (s *Store) ListDeadLetters(ctx context.Context, workspaceID notification.WorkspaceID, afterID string, limit int) ([]DeadLetter, string, error) {
-	if workspaceID == "" || limit <= 0 || limit > 100 || len(afterID) > 256 {
+// ListDeadLetters uses the tenant/id index for bounded, stable pagination.
+func (s *Store) ListDeadLetters(ctx context.Context, tenantID notification.TenantID, afterID string, limit int) ([]DeadLetter, string, error) {
+	if tenantID == "" || limit <= 0 || limit > 100 || len(afterID) > 256 {
 		return nil, "", fmt.Errorf("notification dead-letter query is invalid")
 	}
-	ctx = s.workspaceScope.Context(ctx, workspaceID)
+	ctx = s.tenantScope.Context(ctx, tenantID)
 	predicate := query.Equal("status", "failed")
 	if afterID != "" {
 		id, err := strconv.ParseInt(afterID, 10, 64)
@@ -34,7 +34,7 @@ func (s *Store) ListDeadLetters(ctx context.Context, workspaceID notification.Wo
 		}
 		predicate = query.And(predicate, query.GreaterThan("id", id))
 	}
-	statement, args, err := query.NewWorkspaceSelectBuilder(s.Renderer, "_notification_events", workspaceID.String()).
+	statement, args, err := query.NewTenantSelectBuilder(s.Renderer, "_notification_events", tenantID.String()).
 		Columns("id", "event_id", "source", "attempt_count", "last_error_code", "updated_at").
 		Where(predicate).OrderBy(query.Ascending("id")).Limit(limit + 1).Build()
 	if err != nil {
@@ -67,13 +67,13 @@ func (s *Store) ListDeadLetters(ctx context.Context, workspaceID notification.Wo
 
 // RedriveDeadLetter is a compare-and-set transition. A duplicate request or
 // concurrent operator cannot requeue a successfully materialized event.
-func (s *Store) RedriveDeadLetter(ctx context.Context, workspaceID notification.WorkspaceID, eventID, now string) (bool, bool, error) {
+func (s *Store) RedriveDeadLetter(ctx context.Context, tenantID notification.TenantID, eventID, now string) (bool, bool, error) {
 	eventID, now = strings.TrimSpace(eventID), strings.TrimSpace(now)
-	if workspaceID == "" || eventID == "" || len(eventID) > 256 || notification.TimestampMillis(now) <= 0 {
+	if tenantID == "" || eventID == "" || len(eventID) > 256 || notification.TimestampMillis(now) <= 0 {
 		return false, false, fmt.Errorf("notification dead-letter redrive identity is invalid")
 	}
-	ctx = s.workspaceScope.Context(ctx, workspaceID)
-	statement, args, err := query.NewWorkspaceUpdateBuilder(s.Renderer, "_notification_events", workspaceID.String()).
+	ctx = s.tenantScope.Context(ctx, tenantID)
+	statement, args, err := query.NewTenantUpdateBuilder(s.Renderer, "_notification_events", tenantID.String()).
 		Set("status", "queued").Set("attempt_count", 0).Set("next_attempt_at", int64(0)).Set("last_error_code", "").
 		Set("updated_at", notification.TimestampMillis(now)).
 		Where(query.And(query.Equal("event_id", eventID), query.Equal("status", "failed"))).Build()
@@ -91,6 +91,6 @@ func (s *Store) RedriveDeadLetter(ctx context.Context, workspaceID notification.
 	if count == 1 {
 		return true, true, nil
 	}
-	_, found, err := s.eventByID(ctx, workspaceID, eventID)
+	_, found, err := s.eventByID(ctx, tenantID, eventID)
 	return false, found, err
 }

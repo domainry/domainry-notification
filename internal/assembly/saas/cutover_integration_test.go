@@ -48,7 +48,7 @@ type cutoverModuleHost struct {
 func (h *cutoverModuleHost) Migrations() modulehost.MigrationRegistrar { return h.migrations }
 
 func TestModuleToSaaSCutoverPreservesStateAndMovesTheOnlyWriter(t *testing.T) {
-	application := notificationsdk.ApplicationRef{WorkspaceID: "workspace", ApplicationKey: "runtime"}
+	application := notificationsdk.ApplicationRef{TenantID: "tenant", ApplicationKey: "runtime"}
 	catalog := modulehost.Catalog{
 		DefaultLocale: "en", TemplateCapabilities: []contract.NotificationTemplateCapability{{Channel: "in_app"}},
 		EventTypes: []contract.NotificationEventType{{Key: "report.completed", Source: "report", Category: "report", DefaultSeverity: "info", MandatoryInApp: true, TemplateKey: "report.completed", DefaultLocale: "en", Locales: map[string]contract.NotificationInboxEventTypeContent{"en": {Title: "Report ready", Body: "The report is ready."}}, Version: 1, Status: "published"}},
@@ -69,7 +69,7 @@ func TestModuleToSaaSCutoverPreservesStateAndMovesTheOnlyWriter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	intent := contract.NotificationIntent{WorkspaceID: "workspace", SourceEventID: "report:one", EventType: "report.completed", RecipientUserIDs: []string{"user"}, OccurredAt: "2026-08-29T03:00:00Z", SubjectType: "report", SubjectID: "one", SubjectVersion: "1"}
+	intent := contract.NotificationIntent{TenantID: "tenant", SourceEventID: "report:one", EventType: "report.completed", RecipientUserIDs: []string{"user"}, OccurredAt: "2026-08-29T03:00:00Z", SubjectType: "report", SubjectID: "one", SubjectVersion: "1"}
 	sourceEvent, created, err := source.Publisher().PublishIntent(t.Context(), intent)
 	if err != nil || !created {
 		t.Fatalf("source event=%+v created=%v err=%v", sourceEvent, created, err)

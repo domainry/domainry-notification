@@ -8,7 +8,7 @@ import (
 	"github.com/domainry/domainry-notification/internal/infrastructure/persistence/database/schema"
 )
 
-func TestSchemaOwnershipCoversWorkspaceTables(t *testing.T) {
+func TestSchemaOwnershipCoversTenantTables(t *testing.T) {
 	ownership := schema.SchemaOwnership()
 	if err := schemaownership.ValidateAll(ownership); err != nil {
 		t.Fatal(err)
@@ -17,8 +17,8 @@ func TestSchemaOwnershipCoversWorkspaceTables(t *testing.T) {
 		t.Fatalf("owned table count=%d", len(ownership))
 	}
 	for _, table := range ownership {
-		if table.WorkspaceScope != schemaownership.ScopeWorkspace {
-			t.Fatalf("table %q has scope %q", table.Name, table.WorkspaceScope)
+		if table.TenantScope != schemaownership.ScopeTenant {
+			t.Fatalf("table %q has scope %q", table.Name, table.TenantScope)
 		}
 	}
 	if !slices.Equal(schema.OwnedTables(), schemaownership.Names(ownership)) {
